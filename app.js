@@ -2,8 +2,8 @@
 (function () {
   'use strict';
   const C = window.Calc;
-  const VERSION = '1.5.0';
-  const LS_CFG = 'wt.cfg', LS_DATA = 'wt.data', LS_CAL = 'wt.cal.', LS_UI = 'wt.ui';
+  const VERSION = '1.6.0';
+  const LS_CFG = 'wt.cfg', LS_DATA = 'wt.data', LS_CAL = 'wt.cal.', LS_UI = 'wt.ui', LS_BGC = 'wt.bgc';
   const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
   const NEXT_YEAR_FROM_MONTH = 10; // 每年 10 月起自動下載下一年度日曆
 
@@ -668,17 +668,100 @@
     };
     return `<div class="stickers ${cls}" aria-hidden="true">${sets[cls] || ''}</div>`;
   }
-  const BGS = [{ id: '0', name: '無' }, { id: '1', name: '背景 1' }, { id: '2', name: '背景 2' }, { id: '3', name: '背景 3' }];
+  const BGS = [{ id: '0', name: '無' }, { id: '1', name: '背景 1' }, { id: '2', name: '背景 2' }, { id: '3', name: '背景 3' }, { id: 'c', name: '自訂' }];
   function applyUI() {
     const u = uiPrefs();
     document.documentElement.dataset.theme = u.theme;
     document.documentElement.dataset.font = u.font;
     document.documentElement.dataset.bg = u.bg;
+    const cbg = localStorage.getItem(LS_BGC);
+    if (cbg) document.documentElement.style.setProperty('--bgc', 'url(' + cbg + ')');
+    else document.documentElement.style.removeProperty('--bgc');
     document.documentElement.style.setProperty('--veil', u.veil / 100);
     const t = THEMES.find(x => x.id === u.theme) || THEMES[0];
     const meta = document.querySelector('meta[name=theme-color]');
     if (meta) meta.setAttribute('content', t.meta);
   }
+  // ───────── 自訂背景：拖曳＋縮放框選範圍（不變形，依手機螢幕比例裁切）─────────
+  function openCropper(file, done) {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => { URL.revokeObjectURL(url); toast('這張圖片讀不到，請換一張（建議 JPG / PNG）', 4000); };
+    img.onload = () => {
+      const ov = document.createElement('div');
+      ov.className = 'cropper';
+      ov.innerHTML = `
+        <div class="crop-head">拖曳移動、雙指或滑桿縮放，框內就是背景範圍</div>
+        <div class="crop-frame"><img alt=""></div>
+        <div class="crop-tools">
+          <span>縮放</span><input type="range" min="100" max="400" value="100" class="crop-zoom">
+        </div>
+        <div class="actions crop-actions"><button class="btn ghost" data-c="cancel">取消</button><button class="btn" data-c="ok">使用這個範圍</button></div>`;
+      document.body.appendChild(ov);
+      const frame = $('.crop-frame', ov), pic = $('img', frame), zoomEl = $('.crop-zoom', ov);
+      pic.src = url;
+      // 框的比例＝手機螢幕比例（直向）
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const ratio = Math.min(vw, vh) / Math.max(vw, vh);
+      const maxH = vh * 0.62, maxW = vw * 0.86;
+      let H = maxH, W = H * ratio;
+      if (W > maxW) { W = maxW; H = W / ratio; }
+      frame.style.width = W + 'px'; frame.style.height = H + 'px';
+      const iw = img.naturalWidth, ih = img.naturalHeight;
+      const s0 = Math.max(W / iw, H / ih);
+      let z = 1, s = s0, x = (W - iw * s) / 2, y = (H - ih * s) / 2;
+      const clamp = () => {
+        x = Math.min(0, Math.max(W - iw * s, x));
+        y = Math.min(0, Math.max(H - ih * s, y));
+      };
+      const draw = () => { clamp(); pic.style.width = iw * s + 'px'; pic.style.height = ih * s + 'px'; pic.style.transform = `translate(${x}px, ${y}px)`; };
+      const setZoom = (nz, cx, cy) => {
+        nz = Math.min(4, Math.max(1, nz));
+        const ns = s0 * nz;
+        cx = cx == null ? W / 2 : cx; cy = cy == null ? H / 2 : cy;
+        x = cx - (cx - x) * ns / s; y = cy - (cy - y) * ns / s;
+        z = nz; s = ns; zoomEl.value = Math.round(z * 100); draw();
+      };
+      draw();
+      zoomEl.oninput = () => setZoom(zoomEl.value / 100);
+      const pts = new Map(); let pinch = null;
+      frame.addEventListener('pointerdown', e => { frame.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
+      frame.addEventListener('pointermove', e => {
+        if (!pts.has(e.pointerId)) return;
+        const prev = pts.get(e.pointerId);
+        pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pts.size === 1) { x += e.clientX - prev.x; y += e.clientY - prev.y; draw(); }
+        else if (pts.size === 2) {
+          const [p1, p2] = [...pts.values()];
+          const d = Math.hypot(p1.x - p2.x, p1.y - p2.y);
+          const r = frame.getBoundingClientRect();
+          const cx = (p1.x + p2.x) / 2 - r.left, cy = (p1.y + p2.y) / 2 - r.top;
+          if (pinch) setZoom(z * d / pinch, cx, cy);
+          pinch = d;
+        }
+      });
+      const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; };
+      frame.addEventListener('pointerup', up); frame.addEventListener('pointercancel', up);
+      const close = () => { ov.remove(); URL.revokeObjectURL(url); };
+      $('[data-c=cancel]', ov).onclick = close;
+      $('[data-c=ok]', ov).onclick = () => {
+        const outW = Math.min(1080, Math.round(W * Math.min(3, window.devicePixelRatio || 2)));
+        const outH = Math.round(outW * H / W);
+        const cv = document.createElement('canvas'); cv.width = outW; cv.height = outH;
+        const ctx = cv.getContext('2d');
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, -x / s, -y / s, W / s, H / s, 0, 0, outW, outH);
+        let q = 0.85, data = cv.toDataURL('image/jpeg', q);
+        while (data.length > 1500000 && q > 0.4) { q -= 0.1; data = cv.toDataURL('image/jpeg', q); }
+        try { localStorage.setItem(LS_BGC, data); }
+        catch (err) { toast('手機空間不足，存不下這張背景', 4000); return; }
+        writeLS(LS_UI, Object.assign(uiPrefs(), { bg: 'c' }));
+        applyUI(); close(); toast('已換成自訂背景'); done && done();
+      };
+    };
+    img.src = url;
+  }
+
   function viewSettings(root) {
     const u = uiPrefs();
     root.innerHTML = `
@@ -694,8 +777,15 @@
         <h2>背景圖片</h2>
         <div class="bgs">${BGS.map(b => `
           <button class="bgopt ${u.bg === b.id ? 'on' : ''}" data-bg-id="${b.id}">
-            ${b.id === '0' ? '<span class="none">無</span>' : `<img src="bg/bg${b.id}-s.jpg" alt="${b.name}">`}
+            ${b.id === '0' ? '<span class="none">無</span>'
+              : b.id === 'c' ? (localStorage.getItem(LS_BGC) ? `<img src="${localStorage.getItem(LS_BGC)}" alt="自訂"><span class="tag">自訂</span>` : '<span class="none">＋<br>上傳</span>')
+              : `<img src="bg/bg${b.id}-s.jpg" alt="${b.name}">`}
           </button>`).join('')}</div>
+        <div class="actions" style="margin:8px 0">
+          <button class="btn ghost" id="s-up">📷 上傳新背景</button>
+          ${localStorage.getItem(LS_BGC) ? '<button class="btn danger" id="s-del">刪除自訂</button>' : ''}
+        </div>
+        <input type="file" id="s-file" accept="image/*" hidden>
         <div class="row"><label for="s-veil">淡化程度</label><input id="s-veil" type="range" min="20" max="85" step="5" value="${u.veil}" ${u.bg === '0' ? 'disabled' : ''}></div>
         <p class="hint">數字越大越淡，字越清楚。目前：<b id="s-veil-v">${u.veil}%</b></p>
         <div class="row"><span class="lbl">空白處貼圖</span><div class="radios"><label><input type="radio" name="stk" value="1" ${u.stk ? 'checked' : ''}>顯示</label><label><input type="radio" name="stk" value="0" ${!u.stk ? 'checked' : ''}>隱藏</label></div></div>
@@ -714,8 +804,22 @@
       writeLS(LS_UI, Object.assign(uiPrefs(), { theme: b.dataset.themeId })); applyUI(); viewSettings(root);
     });
     $$('[data-bg-id]', root).forEach(b => b.onclick = () => {
+      if (b.dataset.bgId === 'c' && !localStorage.getItem(LS_BGC)) { $('#s-file', root).click(); return; }
       writeLS(LS_UI, Object.assign(uiPrefs(), { bg: b.dataset.bgId })); applyUI(); viewSettings(root);
     });
+    $('#s-up', root).onclick = () => $('#s-file', root).click();
+    $('#s-file', root).onchange = e => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (f) openCropper(f, () => viewSettings(root));
+    };
+    const sdel = $('#s-del', root);
+    if (sdel) sdel.onclick = () => {
+      if (!confirm('刪除自訂背景？')) return;
+      localStorage.removeItem(LS_BGC);
+      const u2 = uiPrefs(); if (u2.bg === 'c') u2.bg = '0';
+      writeLS(LS_UI, u2); applyUI(); viewSettings(root);
+    };
     const veil = $('#s-veil', root);
     veil.oninput = () => {
       writeLS(LS_UI, Object.assign(uiPrefs(), { veil: +veil.value })); applyUI();

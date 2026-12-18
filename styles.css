@@ -336,7 +336,7 @@ html[data-bg="2"] #bgimg { display: block; background-image: url(bg/bg2.jpg); ba
 html[data-bg="3"] #bgimg { display: block; background-image: url(bg/bg3.jpg); }
 html:not([data-bg="0"]) body::before { display: none; }
 html:not([data-bg="0"]) .legend { text-shadow: 0 0 4px rgba(var(--veil-rgb), 1), 0 0 8px rgba(var(--veil-rgb), 1); }
-.bgs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 6px 0 4px; }
+.bgs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 6px 0 4px; }
 .bgopt { padding: 0; border: 2px solid var(--mint-line); border-radius: 12px; overflow: hidden; aspect-ratio: 9 / 16; background: rgba(255,255,255,.85); cursor: pointer; }
 .bgopt img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .bgopt .none { display: flex; height: 100%; align-items: center; justify-content: center; color: var(--muted); font-size: 14px; }
@@ -352,3 +352,20 @@ input[type=range] { width: 100%; accent-color: var(--mint); }
 .stickers .s3 { width: 30%; max-width: 140px; transform: rotate(8deg); }
 .stickers.report, .stickers.params { justify-content: flex-end; }
 html[data-font="xl"] .stickers .s2 { width: 40%; }
+
+/* ═════════ 自訂背景與裁切器 ═════════ */
+html[data-bg="c"] #bgimg { display: block; background-image: var(--bgc); }
+.bgopt { position: relative; }
+.bgopt .none { text-align: center; line-height: 1.3; }
+.bgopt .tag { position: absolute; left: 0; right: 0; bottom: 0; font-size: 11px; background: rgba(0,0,0,.45); color: #fff; padding: 2px 0; }
+.cropper {
+  position: fixed; inset: 0; z-index: 50; background: rgba(15,20,18,.92);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
+}
+.crop-head { color: #fff; font-size: 14px; text-align: center; }
+.crop-frame { position: relative; overflow: hidden; border-radius: 14px; box-shadow: 0 0 0 2px #fff, 0 10px 30px rgba(0,0,0,.5); touch-action: none; background: #000; cursor: grab; }
+.crop-frame img { position: absolute; left: 0; top: 0; max-width: none; user-select: none; -webkit-user-drag: none; pointer-events: none; transform-origin: 0 0; }
+.crop-tools { display: flex; align-items: center; gap: 10px; color: #fff; font-size: 14px; width: min(86vw, 420px); }
+.crop-tools input { flex: 1; }
+.crop-actions { width: min(86vw, 420px); margin: 0; }
