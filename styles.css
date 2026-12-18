@@ -208,3 +208,95 @@ details.conn .state.ok { color: var(--mint); }
   -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
 }
 .loading { text-align: center; color: var(--muted); padding: 40px 0; }
+
+/* ═════════ 設定頁 ═════════ */
+.themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 10px; }
+.theme {
+  font: inherit; color: var(--text); text-align: left; cursor: pointer;
+  border: 2px solid var(--mint-line); border-radius: 14px; padding: 10px 8px; background: rgba(255,255,255,.85);
+  display: flex; flex-direction: column; gap: 4px;
+}
+.theme.on { border-color: var(--mint); box-shadow: 0 0 0 3px rgba(47,196,150,.25); }
+.theme .sw { display: flex; gap: 3px; }
+.theme .sw i { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(0,0,0,.15); }
+.theme .tname { font-weight: 800; font-size: 15px; }
+.theme .tdesc { font-size: 11px; color: var(--muted); line-height: 1.3; }
+.radios.left { justify-content: flex-start; margin: 6px 0; }
+.preview { font-size: 15px; margin: 10px 0 2px; padding: 10px 12px; border-radius: 12px; background: var(--mint-soft); }
+.preview b { color: var(--mint-dark); font-size: 1.3em; }
+
+/* ═════════ 字體大小（整頁等比放大；月曆工時大字反向縮回，避免超出格子）═════════ */
+html[data-font="l"] body { zoom: 1.15; }
+html[data-font="xl"] body { zoom: 1.3; }
+html[data-font="l"] .cal .day .hrs { font-size: 30px; }
+html[data-font="l"] .cal .day .hrs.xl3 { font-size: 22px; }
+html[data-font="l"] .cal .day .hrs.xl4 { font-size: 17px; }
+html[data-font="xl"] .cal .day .hrs { font-size: 26px; }
+html[data-font="xl"] .cal .day .hrs.xl3 { font-size: 19px; }
+html[data-font="xl"] .cal .day .hrs.xl4 { font-size: 15px; letter-spacing: -1px; }
+html[data-font="xl"] .cal .day .memo { display: none; }
+html[data-font="xl"] .cal { gap: 3px; padding: 5px; }
+html[data-font="xl"] .row { grid-template-columns: 84px 1fr; }
+
+/* ═════════ 高對比主題 ═════════ */
+html[data-theme="contrast"] {
+  --mint: #00704f; --mint-2: #00704f; --mint-dark: #004d36; --mint-soft: #eef6f2;
+  --mint-line: #1a1a1a; --text: #000; --muted: #2b2b2b; --red: #c4001d;
+  --glass: #fff; --glass-line: #1a1a1a; --shadow: none;
+}
+html[data-theme="contrast"] body { background: #fff; }
+html[data-theme="contrast"] body::before { display: none; }
+html[data-theme="contrast"] .glass, html[data-theme="contrast"] .tabs, html[data-theme="contrast"] .topbar { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-theme="contrast"] .glass { border: 2px solid #1a1a1a; box-shadow: none; }
+html[data-theme="contrast"] .topbar { background: #00704f; box-shadow: none; }
+html[data-theme="contrast"] .tabs { background: #fff; border: 2px solid #1a1a1a; box-shadow: none; }
+html[data-theme="contrast"] .tabs a.on .ico { background: #00704f; color: #fff; }
+html[data-theme="contrast"] .cal .day { background: #fff; border: 1.5px solid #555; box-shadow: none; }
+html[data-theme="contrast"] .cal .day.has { background: #e3f2ec; }
+html[data-theme="contrast"] .cal .day.today { border: 3px solid #000; }
+html[data-theme="contrast"] .cal .day.sel { background: #bfe3d4; border: 3px solid #00704f; }
+html[data-theme="contrast"] .cal .day .hrs { background: none; -webkit-background-clip: initial; background-clip: initial; color: #004d36; }
+html[data-theme="contrast"] .btn { background: #00704f; border: 2px solid #00704f; box-shadow: none; }
+html[data-theme="contrast"] .btn.ghost, html[data-theme="contrast"] .btn.danger { background: #fff; border: 2px solid currentColor; }
+html[data-theme="contrast"] .btn-round, html[data-theme="contrast"] .chip { background: #fff; border: 2px solid #1a1a1a; box-shadow: none; color: #000; }
+html[data-theme="contrast"] .chip.solid { background: #00704f; color: #fff; border-color: #00704f; }
+html[data-theme="contrast"] select, html[data-theme="contrast"] input:not([type=radio]) { border: 2px solid #1a1a1a; background: #fff; }
+html[data-theme="contrast"] .radios label { border: 2px solid #1a1a1a; background: #fff; }
+html[data-theme="contrast"] .radios label:has(input:checked) { background: #00704f; color: #fff; border-color: #00704f; }
+html[data-theme="contrast"] .multibar.on, html[data-theme="contrast"] .lockmsg, html[data-theme="contrast"] .dchip, html[data-theme="contrast"] .theme { border: 2px solid #1a1a1a; background: #fff; box-shadow: none; }
+html[data-theme="contrast"] input::placeholder { color: #666; }
+html[data-theme="contrast"] .sync { border-color: #fff; background: transparent; }
+
+/* ═════════ 深色主題 ═════════ */
+html[data-theme="dark"] {
+  --mint: #3fd29b; --mint-2: #6be8bd; --mint-dark: #7cf0c6; --mint-soft: rgba(63,210,155,.12);
+  --mint-line: rgba(110,230,190,.28); --text: #e3f4ee; --muted: #9bbcb1; --red: #ff7d8f;
+  --glass: rgba(26,44,39,.82); --glass-line: rgba(120,230,190,.18); --shadow: 0 8px 24px rgba(0,0,0,.35);
+}
+html[data-theme="dark"] body { background: linear-gradient(180deg, #0f2420 0%, #0c1a17 50%, #0a1512 100%) fixed; }
+html[data-theme="dark"] body::before { opacity: .12; }
+html[data-theme="dark"] .topbar { background: linear-gradient(120deg, #136b54, #1c8a6c); }
+html[data-theme="dark"] .tabs { background: rgba(20,36,32,.9); }
+html[data-theme="dark"] .cal .day { background: linear-gradient(170deg, #1d332d, #172a25); border-color: rgba(120,230,190,.12); box-shadow: none; }
+html[data-theme="dark"] .cal .day.has { background: linear-gradient(170deg, #1f4237, #18352c); }
+html[data-theme="dark"] .cal .day.sel { background: #22594a; border-color: var(--mint); }
+html[data-theme="dark"] .cal .day .hrs { background: linear-gradient(180deg, #8ff5d0, #3fd29b); -webkit-background-clip: text; background-clip: text; }
+html[data-theme="dark"] select, html[data-theme="dark"] input:not([type=radio]),
+html[data-theme="dark"] .btn-round, html[data-theme="dark"] .chip, html[data-theme="dark"] .radios label,
+html[data-theme="dark"] .dchip, html[data-theme="dark"] .theme, html[data-theme="dark"] .multibar.on,
+html[data-theme="dark"] .lockmsg, html[data-theme="dark"] .btn.ghost, html[data-theme="dark"] .btn.danger {
+  background: #172a25; color: var(--text); border-color: var(--mint-line);
+}
+html[data-theme="dark"] .btn-round, html[data-theme="dark"] .chip, html[data-theme="dark"] .btn.ghost { color: var(--mint-dark); }
+html[data-theme="dark"] .btn.danger { color: var(--red); }
+html[data-theme="dark"] .chip.solid { background: linear-gradient(135deg, #2fb88a, #3fd29b); color: #062019; }
+html[data-theme="dark"] .btn { color: #062019; }
+html[data-theme="dark"] .lockmsg.warn { background: #3a2f12; color: #ffd27a; }
+html[data-theme="dark"] .banner { background: #3a2f12; color: #ffd27a; }
+html[data-theme="dark"] .banner.err { background: #3d1a20; color: #ffb3bf; }
+html[data-theme="dark"] input:disabled, html[data-theme="dark"] select:disabled { background: #13211d; color: var(--muted); }
+html[data-theme="dark"] input::placeholder { color: #5f7f74; }
+html[data-theme="dark"] select option { background: #172a25; color: var(--text); }
+
+/* 月初空白格在所有主題都不顯示 */
+.cal .day.blank { background: transparent !important; border: 0 !important; box-shadow: none !important; }

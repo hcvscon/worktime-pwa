@@ -2,8 +2,8 @@
 (function () {
   'use strict';
   const C = window.Calc;
-  const VERSION = '1.1.0';
-  const LS_CFG = 'wt.cfg', LS_DATA = 'wt.data', LS_CAL = 'wt.cal.';
+  const VERSION = '1.2.0';
+  const LS_CFG = 'wt.cfg', LS_DATA = 'wt.data', LS_CAL = 'wt.cal.', LS_UI = 'wt.ui';
   const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
   const NEXT_YEAR_FROM_MONTH = 10; // 每年 10 月起自動下載下一年度日曆
 
@@ -648,6 +648,50 @@
     if (!cfg.apiUrl) banner('第一次使用：請填入 Google Apps Script 網址與通行碼，再按「儲存並測試連線」。');
   }
 
+  // ───────── 頁面：設定（顯示，只存在這支手機）─────────
+  const THEMES = [
+    { id: 'soda', name: '汽水綠', desc: '清透薄荷綠＋白', sw: ['#2fc496', '#e6faf3', '#ffffff'], meta: '#3eb489' },
+    { id: 'contrast', name: '高對比', desc: '白底黑字、粗框線，最好讀', sw: ['#00704f', '#ffffff', '#000000'], meta: '#00704f' },
+    { id: 'dark', name: '深色', desc: '晚上不刺眼', sw: ['#3fd29b', '#1b2d28', '#0f1c19'], meta: '#12221e' }
+  ];
+  const FONTS = [{ id: 'm', name: '標準' }, { id: 'l', name: '大' }, { id: 'xl', name: '特大' }];
+  function uiPrefs() { return Object.assign({ theme: 'soda', font: 'm' }, readLS(LS_UI) || {}); }
+  function applyUI() {
+    const u = uiPrefs();
+    document.documentElement.dataset.theme = u.theme;
+    document.documentElement.dataset.font = u.font;
+    const t = THEMES.find(x => x.id === u.theme) || THEMES[0];
+    const meta = document.querySelector('meta[name=theme-color]');
+    if (meta) meta.setAttribute('content', t.meta);
+  }
+  function viewSettings(root) {
+    const u = uiPrefs();
+    root.innerHTML = `
+      <div class="card glass">
+        <h2>主題顏色</h2>
+        <div class="themes">${THEMES.map(t => `
+          <button class="theme ${u.theme === t.id ? 'on' : ''}" data-theme-id="${t.id}">
+            <span class="sw">${t.sw.map(c => `<i style="background:${c}"></i>`).join('')}</span>
+            <span class="tname">${t.name}</span><span class="tdesc">${t.desc}</span>
+          </button>`).join('')}</div>
+        <h2>字體大小</h2>
+        <div class="radios left">${FONTS.map(f => `<label><input type="radio" name="font" value="${f.id}" ${u.font === f.id ? 'checked' : ''}>${f.name}</label>`).join('')}</div>
+        <p class="preview">預覽：12 月 25 日　工時 <b>8.5</b>　當日總薪資 <b>1,666</b></p>
+        <p class="hint">這些設定只存在這支手機（每個人可以設自己的），不會寫進 Google 試算表。</p>
+      </div>
+      <div class="card glass">
+        <h2>帳號安全</h2>
+        <p class="hint">• 請到 Google 帳戶 →「安全性」開啟<b>兩步驟驗證</b>。<br>• 通行碼外洩時：到 Apps Script 執行 <b>resetToken</b> 取得新通行碼，再到「參數 → 連線設定」換上新的。</p>
+      </div>
+      <p class="hint" style="text-align:center">版本 ${VERSION}</p>`;
+    $$('[data-theme-id]', root).forEach(b => b.onclick = () => {
+      writeLS(LS_UI, Object.assign(uiPrefs(), { theme: b.dataset.themeId })); applyUI(); viewSettings(root);
+    });
+    $$('input[name=font]', root).forEach(r => r.onchange = () => {
+      writeLS(LS_UI, Object.assign(uiPrefs(), { font: r.value })); applyUI();
+    });
+  }
+
   // ───────── 路由 ─────────
   function render() {
     const root = $('#view');
@@ -656,12 +700,13 @@
     const tab = (parts[0] === 'record' || parts[0] === 'batch') ? 'calendar' : parts[0];
     $$('.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
     banner('');
-    const titles = { calendar: '工時薪資紀錄', record: '紀錄', batch: '多選輸入', report: '月報表', params: '參數' };
+    const titles = { calendar: '工時薪資紀錄', record: '紀錄', batch: '多選輸入', report: '月報表', params: '參數', settings: '設定' };
     $('#title').textContent = titles[parts[0]] || titles.calendar;
     if (parts[0] === 'record') viewRecord(root, parts[1] || '');
     else if (parts[0] === 'batch') viewBatch(root);
     else if (parts[0] === 'report') viewReport(root);
     else if (parts[0] === 'params') viewParams(root);
+    else if (parts[0] === 'settings') viewSettings(root);
     else viewCalendar(root);
     window.scrollTo(0, 0);
   }
@@ -670,6 +715,7 @@
   window.addEventListener('offline', () => setSync('離線'));
 
   // 啟動
+  applyUI();
   if (!cfg.apiUrl && !location.hash) location.hash = '#/params';
   // 舊版設定沒有 ok 旗標：有網址就先視為已連線（同步失敗時橫幅會提示）
   if (cfg.apiUrl && cfg.ok === undefined) { cfg.ok = true; saveCfg(); }
