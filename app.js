@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const C = window.Calc;
-  const VERSION = '1.7.0';
+  const VERSION = '1.8.0';
   const LS_CFG = 'wt.cfg', LS_DATA = 'wt.data', LS_CAL = 'wt.cal.', LS_UI = 'wt.ui', LS_BGC = 'wt.bgc';
   const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
   const NEXT_YEAR_FROM_MONTH = 10; // 每年 10 月起自動下載下一年度日曆
@@ -653,10 +653,36 @@
     { id: 'soda', name: '汽水綠', desc: '清透薄荷綠＋白', sw: ['#2fc496', '#e6faf3', '#ffffff'], meta: '#3eb489' },
     { id: 'contrast', name: '高對比', desc: '白底黑字、粗框線，最好讀', sw: ['#00704f', '#ffffff', '#000000'], meta: '#00704f' },
     { id: 'dark', name: '深色', desc: '晚上不刺眼', sw: ['#3fd29b', '#1b2d28', '#0f1c19'], meta: '#12221e' },
-    { id: 'pudding', name: '焦糖布丁', desc: '奶油黃＋焦糖棕', sw: ['#f2c23a', '#fff6d6', '#8a5a2b'], meta: '#f0c03c' }
+    { id: 'pudding', name: '焦糖布丁', desc: '奶油黃＋焦糖棕', sw: ['#f2c23a', '#fff6d6', '#8a5a2b'], meta: '#f0c03c' },
+    { id: 'custom', name: '自訂', desc: '自己挑顏色', sw: [], meta: '#2fc496' }
   ];
+  const CUSTOM_DEF = { primary: '#2fc496', bg: '#e9fbf4', card: '#ffffff', text: '#1d4a3f', red: '#f0516a' };
+  const CUSTOM_FIELDS = [['primary', '主色（按鈕、重點）'], ['bg', '背景色'], ['card', '卡片色'], ['text', '文字色'], ['red', '假日紅字']];
+  // ── 顏色小工具 ──
+  function hex2rgb(h) { h = String(h).replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); const n = parseInt(h, 16) || 0; return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+  function rgb2hex(r) { return '#' + r.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join(''); }
+  function mix(a, b, t) { const x = hex2rgb(a), y = hex2rgb(b); return rgb2hex(x.map((v, i) => v + (y[i] - v) * t)); }
+  function lum(h) { const c = hex2rgb(h).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; }
+  function contrastRatio(a, b) { const l1 = lum(a), l2 = lum(b); return (Math.max(l1, l2) + .05) / (Math.min(l1, l2) + .05); }
+  // 由 5 個顏色推出整套主題變數
+  function customVars(c) {
+    const dark = lum(c.bg) < .18;
+    const pd = dark ? mix(c.primary, '#ffffff', .35) : mix(c.primary, '#000000', .35); // 深一階（強調字）
+    const onP = contrastRatio(c.primary, '#ffffff') >= 2.6 ? '#ffffff' : '#1a1a1a';      // 按鈕上的字
+    const rgb = h => hex2rgb(h).join(', ');
+    return {
+      '--mint': c.primary, '--mint-2': mix(c.primary, '#ffffff', .35), '--mint-dark': pd,
+      '--mint-soft': mix(c.primary, c.card, .86), '--mint-line': 'rgba(' + rgb(c.primary) + ', .3)',
+      '--text': c.text, '--muted': mix(c.text, c.bg, .45), '--red': c.red,
+      '--glass': 'rgba(' + rgb(c.card) + ', .82)', '--glass-line': 'rgba(' + rgb(mix(c.card, '#ffffff', .5)) + ', .9)',
+      '--c-bg': c.bg, '--c-bg2': mix(c.bg, dark ? '#000000' : '#ffffff', .6), '--c-card': c.card, '--c-on': onP,
+      '--card-rgb': rgb(c.card), '--cell-rgb': rgb(mix(c.card, c.primary, .06)),
+      '--has-rgb': rgb(mix(c.card, c.primary, .22)), '--sel-rgb': rgb(mix(c.card, c.primary, .4)),
+      '--veil-rgb': rgb(c.bg)
+    };
+  }
   const FONTS = [{ id: 'm', name: '標準' }, { id: 'l', name: '大' }, { id: 'xl', name: '特大' }];
-  function uiPrefs() { return Object.assign({ theme: 'soda', font: 'm', bg: '0', veil: 55, stk: true }, readLS(LS_UI) || {}); }
+  function uiPrefs() { return Object.assign({ theme: 'soda', font: 'm', bg: '0', veil: 55, stk: true, cardT: 35, custom: Object.assign({}, CUSTOM_DEF) }, readLS(LS_UI) || {}); }
   // 空白處的貼圖（設定頁可關）
   function stickers() { return ''; } // 舊版固定貼圖，已改用可自由排版的貼圖層
   const BGS = [{ id: '0', name: '無' }, { id: '1', name: '背景 1' }, { id: '2', name: '背景 2' }, { id: '3', name: '背景 3' }, { id: 'c', name: '自訂' }];
@@ -668,10 +694,18 @@
     const cbg = localStorage.getItem(LS_BGC);
     if (cbg) document.documentElement.style.setProperty('--bgc', 'url(' + cbg + ')');
     else document.documentElement.style.removeProperty('--bgc');
-    document.documentElement.style.setProperty('--veil', u.veil / 100);
+    const rs = document.documentElement.style;
+    rs.setProperty('--veil', u.veil / 100);
+    rs.setProperty('--card-a', (100 - u.cardT) / 100);
+    // 自訂主題：清掉舊變數再套新的；同時存一份給 index.html 開頭先套，避免閃爍
+    const cv = customVars(Object.assign({}, CUSTOM_DEF, u.custom || {}));
+    Object.keys(cv).forEach(k => rs.removeProperty(k));
+    if (u.theme === 'custom') Object.keys(cv).forEach(k => rs.setProperty(k, cv[k]));
+    writeLS(LS_UI, Object.assign(u, { cv: u.theme === 'custom' ? cv : null }));
     const t = THEMES.find(x => x.id === u.theme) || THEMES[0];
     const meta = document.querySelector('meta[name=theme-color]');
-    if (meta) meta.setAttribute('content', t.meta);
+    if (meta) meta.setAttribute('content', u.theme === 'custom' ? u.custom.primary : t.meta);
+    renderStk();
   }
   // ───────── 自訂背景：拖曳＋縮放框選範圍（不變形，依手機螢幕比例裁切）─────────
   function openCropper(file, done) {
@@ -760,9 +794,14 @@
         <h2>主題顏色</h2>
         <div class="themes">${THEMES.map(t => `
           <button class="theme ${u.theme === t.id ? 'on' : ''}" data-theme-id="${t.id}">
-            <span class="sw">${t.sw.map(c => `<i style="background:${c}"></i>`).join('')}</span>
+            <span class="sw">${(t.id === 'custom' ? [u.custom.primary, u.custom.bg, u.custom.text] : t.sw).map(c => `<i style="background:${c}"></i>`).join('')}</span>
             <span class="tname">${t.name}</span><span class="tdesc">${t.desc}</span>
           </button>`).join('')}</div>
+        ${u.theme === 'custom' ? `<div class="custombox">
+          ${CUSTOM_FIELDS.map(([k, n]) => `<div class="row"><label for="cc-${k}">${n}</label><div class="cpick"><input type="color" id="cc-${k}" data-cc="${k}" value="${u.custom[k] || CUSTOM_DEF[k]}"><code>${u.custom[k] || CUSTOM_DEF[k]}</code></div></div>`).join('')}
+          <p class="hint" id="cc-warn"></p>
+          <div class="actions" style="margin:6px 0"><button class="btn ghost" id="cc-reset">重設成預設顏色</button></div>
+        </div>` : ''}
         <h2>字體大小</h2>
         <div class="radios left">${FONTS.map(f => `<label><input type="radio" name="font" value="${f.id}" ${u.font === f.id ? 'checked' : ''}>${f.name}</label>`).join('')}</div>
         <h2>背景圖片</h2>
@@ -779,7 +818,8 @@
         <input type="file" id="s-file" accept="image/*" hidden>
         <div class="row"><label for="s-veil">淡化程度</label><input id="s-veil" type="range" min="20" max="85" step="5" value="${u.veil}" ${u.bg === '0' ? 'disabled' : ''}></div>
         <p class="hint">數字越大越淡，字越清楚。目前：<b id="s-veil-v">${u.veil}%</b></p>
-        <div class="row"><span class="lbl">空白處貼圖</span><div class="radios"><label><input type="radio" name="stk" value="1" ${u.stk ? 'checked' : ''}>顯示</label><label><input type="radio" name="stk" value="0" ${!u.stk ? 'checked' : ''}>隱藏</label></div></div>
+        <div class="row"><label for="s-card">卡片透明度</label><input id="s-card" type="range" min="0" max="85" step="5" value="${u.cardT}" ${u.bg === '0' ? 'disabled' : ''}></div>
+        <p class="hint">數字越大，月曆格子和卡片越透明，背景露出越多（太透明字會比較難讀）。目前：<b id="s-card-v">${u.cardT}%</b>${u.bg === '0' ? '　（要先選一張背景圖片）' : ''}</p>
         <p class="preview">預覽：12 月 25 日　工時 <b>8.5</b>　當日總薪資 <b>1,666</b></p>
         <p class="hint">這些設定只存在這支手機（每個人可以設自己的），不會寫進 Google 試算表。</p>
       </div>
@@ -790,8 +830,26 @@
       </div>
       ${stickers('settings')}<p class="hint" style="text-align:center">版本 ${VERSION}</p>`;
     $$('input[name=stk]', root).forEach(r => r.onchange = () => {
-      writeLS(LS_UI, Object.assign(uiPrefs(), { stk: r.value === '1' })); viewSettings(root);
+      writeLS(LS_UI, Object.assign(uiPrefs(), { stk: r.value === '1' })); renderStk(); viewSettings(root);
+      toast(r.value === '1' ? '貼圖已顯示' : '貼圖已隱藏（貼圖庫和排版都保留）');
     });
+    const card = $('#s-card', root);
+    card.oninput = () => { writeLS(LS_UI, Object.assign(uiPrefs(), { cardT: +card.value })); applyUI(); $('#s-card-v', root).textContent = card.value + '%'; };
+    const ccWarn = () => {
+      const w = $('#cc-warn', root); if (!w) return;
+      const c = Object.assign({}, CUSTOM_DEF, uiPrefs().custom);
+      const r = contrastRatio(c.text, c.card);
+      w.textContent = r < 4.5 ? `⚠ 文字色和卡片色太接近（對比 ${r.toFixed(1)}，建議 4.5 以上），字會不好讀` : `對比 ${r.toFixed(1)}，好讀 ✓`;
+      w.style.color = r < 4.5 ? 'var(--red)' : '';
+    };
+    $$('[data-cc]', root).forEach(inp => inp.oninput = () => {
+      const u2 = uiPrefs(); u2.custom = Object.assign({}, CUSTOM_DEF, u2.custom, { [inp.dataset.cc]: inp.value });
+      writeLS(LS_UI, u2); applyUI(); inp.nextElementSibling.textContent = inp.value; ccWarn();
+    });
+    $$('[data-cc]', root).forEach(inp => inp.onchange = () => viewSettings(root)); // 選完顏色後更新主題縮圖
+    const ccr = $('#cc-reset', root);
+    if (ccr) ccr.onclick = () => { const u2 = uiPrefs(); u2.custom = Object.assign({}, CUSTOM_DEF); writeLS(LS_UI, u2); applyUI(); viewSettings(root); };
+    ccWarn();
     bindStkSettings(root, () => viewSettings(root));
     $$('[data-theme-id]', root).forEach(b => b.onclick = () => {
       writeLS(LS_UI, Object.assign(uiPrefs(), { theme: b.dataset.themeId })); applyUI(); viewSettings(root);
@@ -1029,6 +1087,7 @@
     return `
       <div class="card glass">
         <h2>貼圖（${d.lib.length}／${STK_MAX}）</h2>
+        <div class="row"><span class="lbl">顯示貼圖</span><div class="radios"><label><input type="radio" name="stk" value="1" ${uiPrefs().stk ? 'checked' : ''}>顯示</label><label><input type="radio" name="stk" value="0" ${!uiPrefs().stk ? 'checked' : ''}>隱藏</label></div></div>
         <div class="stklib">${d.lib.map(s => `<div class="stkitem"><img src="${s.src}" alt=""><button class="x" data-stkdel="${s.id}" aria-label="刪除">✕</button></div>`).join('')}</div>
         <div class="actions" style="margin:8px 0">
           <button class="btn ghost" id="stk-up">📷 上傳貼圖</button>

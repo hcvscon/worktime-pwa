@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <script>
     // 先套用顯示設定，避免畫面閃一下
-    (function(){try{var u=JSON.parse(localStorage.getItem('wt.ui'))||{};var r=document.documentElement;r.dataset.theme=u.theme||'soda';r.dataset.font=u.font||'m';r.dataset.bg=u.bg||'0';var c=localStorage.getItem('wt.bgc');if(c)r.style.setProperty('--bgc','url('+c+')');r.style.setProperty('--veil',(u.veil==null?55:u.veil)/100);}catch(e){}})();
+    (function(){try{var u=JSON.parse(localStorage.getItem('wt.ui'))||{};var r=document.documentElement;r.dataset.theme=u.theme||'soda';r.dataset.font=u.font||'m';r.dataset.bg=u.bg||'0';var c=localStorage.getItem('wt.bgc');if(c)r.style.setProperty('--bgc','url('+c+')');r.style.setProperty('--veil',(u.veil==null?55:u.veil)/100);r.style.setProperty('--card-a',(100-(u.cardT==null?35:u.cardT))/100);if(u.theme==='custom'&&u.cv)for(var k in u.cv)r.style.setProperty(k,u.cv[k]);}catch(e){}})();
   </script>
   <link rel="stylesheet" href="styles.css">
 </head>

@@ -400,3 +400,40 @@ html.stk-editing #stklayer .stk2.sel { outline: 3px solid #ff9f1c; }
 .stkpages { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
 .stk-prev { border-radius: 12px; background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
 .crop-tools b { color: #fff; min-width: 2em; text-align: right; }
+
+/* ═════════ 背景圖片開啟時：卡片與月曆格子可調透明度 ═════════ */
+:root { --card-a: .65; --card-rgb: 255, 255, 255; --cell-rgb: 240, 252, 247; --has-rgb: 205, 245, 229; --sel-rgb: 183, 239, 217; }
+html[data-theme="contrast"] { --card-rgb: 255, 255, 255; --cell-rgb: 255, 255, 255; --has-rgb: 227, 242, 236; --sel-rgb: 191, 227, 212; }
+html[data-theme="dark"] { --card-rgb: 26, 44, 39; --cell-rgb: 29, 51, 45; --has-rgb: 31, 66, 55; --sel-rgb: 34, 89, 74; }
+html[data-theme="pudding"] { --card-rgb: 255, 252, 240; --cell-rgb: 255, 248, 225; --has-rgb: 255, 227, 154; --sel-rgb: 248, 207, 102; }
+html:not([data-bg="0"]) .glass { background: rgba(var(--card-rgb), var(--card-a)) !important; -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+html:not([data-bg="0"]) .cal.glass { background: rgba(var(--card-rgb), calc(var(--card-a) * .35)) !important; }
+html:not([data-bg="0"]) .cal .day:not(.blank) { background: rgba(var(--cell-rgb), var(--card-a)) !important; box-shadow: none; }
+html:not([data-bg="0"]) .cal .day.has { background: rgba(var(--has-rgb), min(1, calc(var(--card-a) + .2))) !important; }
+html:not([data-bg="0"]) .cal .day.sel { background: rgba(var(--sel-rgb), .92) !important; }
+html:not([data-bg="0"]) .cal .day .num, html:not([data-bg="0"]) .cal .wd { text-shadow: 0 0 3px rgba(var(--card-rgb), .9); }
+
+/* ═════════ 自訂主題 ═════════ */
+html[data-theme="custom"] body { background: linear-gradient(180deg, var(--c-bg) 0%, var(--c-bg2) 70%) fixed; }
+html[data-theme="custom"] .topbar { background: linear-gradient(120deg, var(--mint), var(--mint-2)); color: var(--c-on); }
+html[data-theme="custom"] .topbar h1 { text-shadow: none; }
+html[data-theme="custom"] .sync { border-color: currentColor; background: transparent; }
+html[data-theme="custom"] .tabs { background: rgba(var(--card-rgb), .9); }
+html[data-theme="custom"] .cal .day { background: rgb(var(--cell-rgb)); border-color: rgba(var(--card-rgb), .9); }
+html[data-theme="custom"] .cal .day.has { background: rgb(var(--has-rgb)); }
+html[data-theme="custom"] .cal .day.sel { background: rgb(var(--sel-rgb)); }
+html[data-theme="custom"] .cal .day .hrs { background: linear-gradient(180deg, var(--mint), var(--mint-dark)); -webkit-background-clip: text; background-clip: text; }
+html[data-theme="custom"] .btn, html[data-theme="custom"] .chip.solid { background: linear-gradient(135deg, var(--mint), var(--mint-2)); color: var(--c-on); }
+html[data-theme="custom"] .btn.ghost, html[data-theme="custom"] .btn.danger,
+html[data-theme="custom"] .btn-round, html[data-theme="custom"] .chip, html[data-theme="custom"] .radios label,
+html[data-theme="custom"] select, html[data-theme="custom"] input:not([type=radio]):not([type=color]):not([type=range]), html[data-theme="custom"] .theme, html[data-theme="custom"] .dchip {
+  background: var(--c-card); color: var(--text); }
+html[data-theme="custom"] .btn.ghost, html[data-theme="custom"] .btn-round, html[data-theme="custom"] .chip:not(.solid) { color: var(--mint-dark); }
+html[data-theme="custom"] .btn.danger { color: var(--red); }
+html[data-theme="custom"] .radios label:has(input:checked) { background: var(--mint-soft); }
+html[data-theme="custom"] .preview { background: var(--mint-soft); }
+.custombox { border: 1px dashed var(--mint-line); border-radius: 14px; padding: 4px 12px; margin: 4px 0 8px; }
+.cpick { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.cpick input[type=color] { width: 56px; height: 36px; border: 1px solid var(--mint-line); border-radius: 10px; padding: 2px; background: #fff; }
+.cpick code { font-size: 12px; color: var(--muted); min-width: 64px; text-align: right; }
+.themes .theme[data-theme-id="custom"] .sw i { border-radius: 4px; }
