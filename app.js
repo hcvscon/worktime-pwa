@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const C = window.Calc;
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.1';
   const LS_CFG = 'wt.cfg', LS_DATA = 'wt.data', LS_CAL = 'wt.cal.';
   const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 
@@ -48,7 +48,9 @@
 
   // ───────── 後端（Google Apps Script）─────────
   async function api(action, payload, useGet) {
-    if (!cfg.apiUrl || !cfg.token) throw new Error('尚未完成連線設定');
+    if (!cfg.apiUrl) throw new Error('「網址」是空的，請貼上部署網址');
+    if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(cfg.apiUrl)) throw new Error('「網址」不正確，應為 https://script.google.com/… 開頭、/exec 結尾');
+    if (!cfg.token) throw new Error('「通行碼」是空的');
     if (!navigator.onLine) throw new Error('目前離線，無法連線');
     let res;
     if (useGet) {
@@ -413,7 +415,7 @@
       root.innerHTML = `
         <div class="card">
           <h2>連線設定（Google 試算表）</h2>
-          <div class="row"><label for="p-url">網址</label><input id="p-url" class="left" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(cfg.apiUrl)}"></div>
+          <div class="row"><label for="p-url">網址</label><input id="p-url" class="left" placeholder="（空白）請貼上 /exec 結尾的網址" value="${esc(cfg.apiUrl)}"></div>
           <div class="row"><label for="p-token">通行碼</label><input id="p-token" class="left" value="${esc(cfg.token)}"></div>
           <div class="actions"><button class="btn" id="p-conn">儲存並測試連線</button></div>
         </div>

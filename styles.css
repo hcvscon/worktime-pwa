@@ -135,3 +135,5 @@ input:disabled, select:disabled { background: #f4f6f5; color: var(--muted); }
   z-index: 10; max-width: 90vw; text-align: center;
 }
 .loading { text-align: center; color: var(--muted); padding: 40px 0; }
+
+input::placeholder { color: #b9c9c3; font-size: 14px; }
