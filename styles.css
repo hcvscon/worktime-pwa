@@ -210,7 +210,7 @@ details.conn .state.ok { color: var(--mint); }
 .loading { text-align: center; color: var(--muted); padding: 40px 0; }
 
 /* ═════════ 設定頁 ═════════ */
-.themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 10px; }
+.themes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 6px 0 10px; }
 .theme {
   font: inherit; color: var(--text); text-align: left; cursor: pointer;
   border: 2px solid var(--mint-line); border-radius: 14px; padding: 10px 8px; background: rgba(255,255,255,.85);
@@ -298,5 +298,57 @@ html[data-theme="dark"] input:disabled, html[data-theme="dark"] select:disabled 
 html[data-theme="dark"] input::placeholder { color: #5f7f74; }
 html[data-theme="dark"] select option { background: #172a25; color: var(--text); }
 
+/* ═════════ 焦糖布丁主題 ═════════ */
+html[data-theme="pudding"] {
+  --mint: #e9a93a; --mint-2: #f5c842; --mint-dark: #8a5a2b; --mint-soft: #fff3cf;
+  --mint-line: rgba(176,120,50,.3); --text: #4e3218; --muted: #9a7a55; --red: #d9465a;
+  --glass: rgba(255,252,240,.8); --glass-line: rgba(255,255,255,.95); --shadow: 0 8px 24px rgba(160,110,40,.15);
+}
+html[data-theme="pudding"] body { background: linear-gradient(180deg, #ffe9a8 0%, #fff4cc 30%, #fffaea 65%, #ffffff 100%) fixed; }
+html[data-theme="pudding"] .topbar { background: linear-gradient(120deg, rgba(240,190,60,.95), rgba(248,212,104,.9) 60%, rgba(252,230,160,.88)); color: #4e3218; box-shadow: 0 4px 18px rgba(160,110,40,.2), inset 0 -3px 0 rgba(138,90,43,.55); }
+html[data-theme="pudding"] .topbar h1 { text-shadow: none; }
+html[data-theme="pudding"] .sync { border-color: rgba(78,50,24,.3); background: rgba(255,255,255,.4); }
+html[data-theme="pudding"] .cal .day { background: linear-gradient(170deg, #fffdf6, #fff1c9); }
+html[data-theme="pudding"] .cal .day.has { background: linear-gradient(170deg, #fff8dc, #ffe39a); }
+html[data-theme="pudding"] .cal .day.sel { background: linear-gradient(170deg, #ffe7a0, #f8cf66); border-color: #b8752a; }
+html[data-theme="pudding"] .cal .day.sel::after { background: #8a5a2b; }
+html[data-theme="pudding"] .cal .day .hrs { background: linear-gradient(180deg, #b8752a, #7a4a1e); -webkit-background-clip: text; background-clip: text; }
+html[data-theme="pudding"] .btn, html[data-theme="pudding"] .chip.solid { background: linear-gradient(135deg, #f2c23a, #e9a93a 60%, #d98f2e); color: #3e2610; box-shadow: 0 6px 16px rgba(200,140,40,.3), inset 0 -3px 0 rgba(138,90,43,.35), inset 0 1px 0 rgba(255,255,255,.6); }
+html[data-theme="pudding"] .btn.ghost, html[data-theme="pudding"] .btn.danger { background: rgba(255,253,245,.92); box-shadow: none; }
+html[data-theme="pudding"] .btn-round { background: linear-gradient(160deg, #fffdf6, #ffeab0); }
+html[data-theme="pudding"] .tabs a.on .ico { background: linear-gradient(135deg, rgba(242,194,58,.35), rgba(233,169,58,.3)); }
+html[data-theme="pudding"] .radios label:has(input:checked) { background: linear-gradient(135deg, #fff0bf, #ffe08a); }
+
+html[data-theme="pudding"] body::before { filter: hue-rotate(-110deg) saturate(1.4); }
+
 /* 月初空白格在所有主題都不顯示 */
 .cal .day.blank { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+
+/* ═════════ 背景圖片（設定頁可切換，蓋一層淡化色）═════════ */
+:root { --veil: .55; --veil-rgb: 255, 255, 255; }
+html[data-theme="dark"] { --veil-rgb: 12, 26, 22; }
+html[data-theme="pudding"] { --veil-rgb: 255, 250, 232; }
+#bgimg { display: none; position: fixed; inset: 0; z-index: -2; pointer-events: none;
+  background-size: cover; background-position: center; background-repeat: no-repeat; }
+#bgimg::after { content: ''; position: absolute; inset: 0; background: rgba(var(--veil-rgb), var(--veil)); }
+html[data-bg="1"] #bgimg { display: block; background-image: url(bg/bg1.jpg); background-position: center top; }
+html[data-bg="2"] #bgimg { display: block; background-image: url(bg/bg2.jpg); background-position: center bottom; }
+html[data-bg="3"] #bgimg { display: block; background-image: url(bg/bg3.jpg); }
+html:not([data-bg="0"]) body::before { display: none; }
+html:not([data-bg="0"]) .legend { text-shadow: 0 0 4px rgba(var(--veil-rgb), 1), 0 0 8px rgba(var(--veil-rgb), 1); }
+.bgs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 6px 0 4px; }
+.bgopt { padding: 0; border: 2px solid var(--mint-line); border-radius: 12px; overflow: hidden; aspect-ratio: 9 / 16; background: rgba(255,255,255,.85); cursor: pointer; }
+.bgopt img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bgopt .none { display: flex; height: 100%; align-items: center; justify-content: center; color: var(--muted); font-size: 14px; }
+.bgopt.on { border-color: var(--mint); box-shadow: 0 0 0 3px rgba(47,196,150,.3); }
+input[type=range] { width: 100%; accent-color: var(--mint); }
+
+/* ═════════ 空白處貼圖 ═════════ */
+.stickers { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; margin: 14px 4px 0; pointer-events: none; }
+.stickers .stk { display: block; height: auto; filter: drop-shadow(0 4px 6px rgba(120,80,30,.18)); }
+.stickers.cal { flex-direction: row-reverse; }
+.stickers .s2 { width: 46%; max-width: 210px; }
+.stickers .s1 { width: 22%; max-width: 100px; transform: rotate(-6deg); }
+.stickers .s3 { width: 30%; max-width: 140px; transform: rotate(8deg); }
+.stickers.report, .stickers.params { justify-content: flex-end; }
+html[data-font="xl"] .stickers .s2 { width: 40%; }

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const C = window.Calc;
-  const VERSION = '1.2.0';
+  const VERSION = '1.5.0';
   const LS_CFG = 'wt.cfg', LS_DATA = 'wt.data', LS_CAL = 'wt.cal.', LS_UI = 'wt.ui';
   const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
   const NEXT_YEAR_FROM_MONTH = 10; // 每年 10 月起自動下載下一年度日曆
@@ -264,7 +264,7 @@
 
   // ───────── 頁面：月曆 ─────────
   function viewCalendar(root) {
-    root.innerHTML = calendarHTML(true);
+    root.innerHTML = calendarHTML(true) + stickers('cal');
     bindCalendar(root, true);
   }
 
@@ -492,7 +492,7 @@
         <div class="row"><span class="lbl">差額</span><div class="val" id="r-diff"></div></div>
       </div>
       <div class="actions"><button class="btn" id="r-save" ${dis}>儲存月報表</button></div>
-      <p class="hint">應收月薪＝工作月薪＋加給－勞健保；差額＝實收月薪－應收月薪。實收月薪預設同應收月薪。</p>`;
+      <p class="hint">應收月薪＝工作月薪＋加給－勞健保；差額＝實收月薪－應收月薪。實收月薪預設同應收月薪。</p>${stickers('report')}`;
     bindCalendar(root, false);
     const allowEl = $('#r-allow'), insEl = $('#r-ins'), actEl = $('#r-act');
     actEl.value = money(saved ? saved.actual : workPay + allowance - insurance);
@@ -581,7 +581,7 @@
           <div class="row"><label for="p-caly">年度</label><select id="p-caly">${calOpts}</select></div>
           <div class="actions"><button class="btn ghost" id="p-cal">下載／更新日曆</button></div>
         </div>
-        <p class="hint" style="text-align:center">版本 ${VERSION}</p>`;
+        ${stickers('params')}<p class="hint" style="text-align:center">版本 ${VERSION}</p>`;
       bind();
     };
     const collect = () => {
@@ -652,14 +652,29 @@
   const THEMES = [
     { id: 'soda', name: '汽水綠', desc: '清透薄荷綠＋白', sw: ['#2fc496', '#e6faf3', '#ffffff'], meta: '#3eb489' },
     { id: 'contrast', name: '高對比', desc: '白底黑字、粗框線，最好讀', sw: ['#00704f', '#ffffff', '#000000'], meta: '#00704f' },
-    { id: 'dark', name: '深色', desc: '晚上不刺眼', sw: ['#3fd29b', '#1b2d28', '#0f1c19'], meta: '#12221e' }
+    { id: 'dark', name: '深色', desc: '晚上不刺眼', sw: ['#3fd29b', '#1b2d28', '#0f1c19'], meta: '#12221e' },
+    { id: 'pudding', name: '焦糖布丁', desc: '奶油黃＋焦糖棕', sw: ['#f2c23a', '#fff6d6', '#8a5a2b'], meta: '#f0c03c' }
   ];
   const FONTS = [{ id: 'm', name: '標準' }, { id: 'l', name: '大' }, { id: 'xl', name: '特大' }];
-  function uiPrefs() { return Object.assign({ theme: 'soda', font: 'm' }, readLS(LS_UI) || {}); }
+  function uiPrefs() { return Object.assign({ theme: 'soda', font: 'm', bg: '0', veil: 55, stk: true }, readLS(LS_UI) || {}); }
+  // 空白處的貼圖（設定頁可關）
+  function stickers(cls) {
+    if (!uiPrefs().stk) return '';
+    const sets = {
+      cal: '<img class="stk s2" src="stickers/s2.png" alt=""><img class="stk s1" src="stickers/s1.png" alt="">',
+      report: '<img class="stk s3" src="stickers/s3.png" alt="">',
+      params: '<img class="stk s1" src="stickers/s1.png" alt="">',
+      settings: '<img class="stk s3" src="stickers/s3.png" alt=""><img class="stk s2" src="stickers/s2.png" alt="">'
+    };
+    return `<div class="stickers ${cls}" aria-hidden="true">${sets[cls] || ''}</div>`;
+  }
+  const BGS = [{ id: '0', name: '無' }, { id: '1', name: '背景 1' }, { id: '2', name: '背景 2' }, { id: '3', name: '背景 3' }];
   function applyUI() {
     const u = uiPrefs();
     document.documentElement.dataset.theme = u.theme;
     document.documentElement.dataset.font = u.font;
+    document.documentElement.dataset.bg = u.bg;
+    document.documentElement.style.setProperty('--veil', u.veil / 100);
     const t = THEMES.find(x => x.id === u.theme) || THEMES[0];
     const meta = document.querySelector('meta[name=theme-color]');
     if (meta) meta.setAttribute('content', t.meta);
@@ -676,6 +691,14 @@
           </button>`).join('')}</div>
         <h2>字體大小</h2>
         <div class="radios left">${FONTS.map(f => `<label><input type="radio" name="font" value="${f.id}" ${u.font === f.id ? 'checked' : ''}>${f.name}</label>`).join('')}</div>
+        <h2>背景圖片</h2>
+        <div class="bgs">${BGS.map(b => `
+          <button class="bgopt ${u.bg === b.id ? 'on' : ''}" data-bg-id="${b.id}">
+            ${b.id === '0' ? '<span class="none">無</span>' : `<img src="bg/bg${b.id}-s.jpg" alt="${b.name}">`}
+          </button>`).join('')}</div>
+        <div class="row"><label for="s-veil">淡化程度</label><input id="s-veil" type="range" min="20" max="85" step="5" value="${u.veil}" ${u.bg === '0' ? 'disabled' : ''}></div>
+        <p class="hint">數字越大越淡，字越清楚。目前：<b id="s-veil-v">${u.veil}%</b></p>
+        <div class="row"><span class="lbl">空白處貼圖</span><div class="radios"><label><input type="radio" name="stk" value="1" ${u.stk ? 'checked' : ''}>顯示</label><label><input type="radio" name="stk" value="0" ${!u.stk ? 'checked' : ''}>隱藏</label></div></div>
         <p class="preview">預覽：12 月 25 日　工時 <b>8.5</b>　當日總薪資 <b>1,666</b></p>
         <p class="hint">這些設定只存在這支手機（每個人可以設自己的），不會寫進 Google 試算表。</p>
       </div>
@@ -683,10 +706,21 @@
         <h2>帳號安全</h2>
         <p class="hint">• 請到 Google 帳戶 →「安全性」開啟<b>兩步驟驗證</b>。<br>• 通行碼外洩時：到 Apps Script 執行 <b>resetToken</b> 取得新通行碼，再到「參數 → 連線設定」換上新的。</p>
       </div>
-      <p class="hint" style="text-align:center">版本 ${VERSION}</p>`;
+      ${stickers('settings')}<p class="hint" style="text-align:center">版本 ${VERSION}</p>`;
+    $$('input[name=stk]', root).forEach(r => r.onchange = () => {
+      writeLS(LS_UI, Object.assign(uiPrefs(), { stk: r.value === '1' })); viewSettings(root);
+    });
     $$('[data-theme-id]', root).forEach(b => b.onclick = () => {
       writeLS(LS_UI, Object.assign(uiPrefs(), { theme: b.dataset.themeId })); applyUI(); viewSettings(root);
     });
+    $$('[data-bg-id]', root).forEach(b => b.onclick = () => {
+      writeLS(LS_UI, Object.assign(uiPrefs(), { bg: b.dataset.bgId })); applyUI(); viewSettings(root);
+    });
+    const veil = $('#s-veil', root);
+    veil.oninput = () => {
+      writeLS(LS_UI, Object.assign(uiPrefs(), { veil: +veil.value })); applyUI();
+      $('#s-veil-v', root).textContent = veil.value + '%';
+    };
     $$('input[name=font]', root).forEach(r => r.onchange = () => {
       writeLS(LS_UI, Object.assign(uiPrefs(), { font: r.value })); applyUI();
     });

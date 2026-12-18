@@ -14,11 +14,12 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <script>
     // 先套用顯示設定，避免畫面閃一下
-    (function(){try{var u=JSON.parse(localStorage.getItem('wt.ui'))||{};var r=document.documentElement;r.dataset.theme=u.theme||'soda';r.dataset.font=u.font||'m';}catch(e){}})();
+    (function(){try{var u=JSON.parse(localStorage.getItem('wt.ui'))||{};var r=document.documentElement;r.dataset.theme=u.theme||'soda';r.dataset.font=u.font||'m';r.dataset.bg=u.bg||'0';r.style.setProperty('--veil',(u.veil==null?55:u.veil)/100);}catch(e){}})();
   </script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <div id="bgimg" aria-hidden="true"></div>
   <header class="topbar">
     <h1 id="title">工時薪資紀錄</h1>
     <span id="sync" class="sync"></span>
