@@ -2,12 +2,13 @@
 (function () {
   'use strict';
   const C = window.Calc;
-  const VERSION = '1.0.1';
+  const VERSION = '1.1.0';
   const LS_CFG = 'wt.cfg', LS_DATA = 'wt.data', LS_CAL = 'wt.cal.';
   const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+  const NEXT_YEAR_FROM_MONTH = 10; // 每年 10 月起自動下載下一年度日曆
 
   // ───────── 狀態 ─────────
-  let cfg = readLS(LS_CFG) || { apiUrl: '', token: '' };
+  let cfg = readLS(LS_CFG) || { apiUrl: '', token: '', ok: false };
   let data = readLS(LS_DATA) || { records: {}, months: {}, params: {} };
   const cal = {};        // year → { days, source }
   const calErr = {};     // year → 錯誤訊息
@@ -16,7 +17,7 @@
   const TODAY = ymd(now.getFullYear(), now.getMonth() + 1, now.getDate());
   const TODAY_YM = TODAY.slice(0, 7);
   let cursor = { y: now.getFullYear(), m: now.getMonth() + 1 }; // 月曆與月報表共用的月份
-  let syncState = '';
+  const multi = { on: false, set: new Set() };                  // 多選日期
 
   // ───────── 小工具 ─────────
   function readLS(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
@@ -27,12 +28,14 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   function money(n) { return Number(n || 0).toLocaleString('zh-TW'); }
   function weekday(dateStr) { const p = dateStr.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).getDay(); }
+  function md(ds) { return (+ds.slice(5, 7)) + '/' + (+ds.slice(8, 10)); }
   function $(sel, el) { return (el || document).querySelector(sel); }
   function $$(sel, el) { return Array.from((el || document).querySelectorAll(sel)); }
   function tiers() { return (data.params && data.params.tiers) || C.DEFAULT_TIERS; }
   function lockMonths() { const v = data.params && data.params.lockMonths; return (v === undefined || v === '' || v === null) ? 3 : Number(v); }
   function locked(ym) { return C.isLocked(ym, TODAY_YM, lockMonths()); }
   function saveData() { writeLS(LS_DATA, data); }
+  function saveCfg() { writeLS(LS_CFG, cfg); }
 
   let toastTimer = null;
   function toast(msg, ms) {
@@ -41,10 +44,10 @@
   }
   function banner(msg, isErr) {
     const b = $('#banner');
-    if (!msg) { b.hidden = true; return; }
+    if (!msg) { b.hidden = true; b.textContent = ''; return; }
     b.textContent = msg; b.className = 'banner' + (isErr ? ' err' : ''); b.hidden = false;
   }
-  function setSync(s) { syncState = s; $('#sync').textContent = s; }
+  function setSync(s) { $('#sync').textContent = s; }
 
   // ───────── 後端（Google Apps Script）─────────
   async function api(action, payload, useGet) {
@@ -69,7 +72,10 @@
     }
     let j;
     try { j = await res.json(); } catch (e) { throw new Error('後端回應格式錯誤（請確認部署存取權為「所有人」）'); }
-    if (!j.ok) throw new Error(j.error || '後端錯誤');
+    if (!j.ok) {
+      if (/未知的動作/.test(j.error || '')) throw new Error('後端程式是舊版，請更新 Code.gs 並部署「新版本」');
+      throw new Error(j.error || '後端錯誤');
+    }
     return j.data;
   }
 
@@ -80,9 +86,10 @@
       const d = await api('load', {}, true);
       data = { records: d.records || {}, months: d.months || {}, params: d.params || {} };
       saveData();
+      if (!cfg.ok) { cfg.ok = true; saveCfg(); }
       setSync('已同步 ' + new Date().toTimeString().slice(0, 5));
-      banner('');
       render();
+      autoNextYear();
     } catch (e) {
       setSync(navigator.onLine ? '同步失敗' : '離線');
       banner('無法讀取 Google 試算表：' + e.message + '（目前顯示手機上的暫存資料）', true);
@@ -101,10 +108,17 @@
     if (calPending[year]) return calPending[year];
     if (!cfg.apiUrl) return Promise.resolve(null);
     calPending[year] = api('calendar', refresh ? { year: year, refresh: '1' } : { year: year }, true)
-      .then(c => { cal[year] = { days: c.days, source: c.source }; writeLS(LS_CAL + year, cal[year]); delete calErr[year]; return cal[year]; })
+      .then(c => { cal[year] = { days: c.days, source: c.source, at: TODAY }; writeLS(LS_CAL + year, cal[year]); delete calErr[year]; if (location.hash === '#/params') setTimeout(render, 0); return cal[year]; })
       .catch(e => { calErr[year] = e.message; return null; })
       .finally(() => { delete calPending[year]; });
     return calPending[year];
+  }
+  // 10 月起，每次開啟 App 自動檢查下一年度日曆；尚未公布就下次再試
+  function autoNextYear() {
+    if (now.getMonth() + 1 < NEXT_YEAR_FROM_MONTH) return;
+    const ny = now.getFullYear() + 1;
+    if (loadCalCache(ny)) return;
+    ensureCal(ny).then(c => { if (c) toast(ny + ' 年政府日曆已自動下載'); });
   }
   function calInfo(dateStr) {
     const c = loadCalCache(+dateStr.slice(0, 4));
@@ -131,7 +145,7 @@
   }
 
   // ───────── 月曆元件 ─────────
-  function calendarHTML() {
+  function calendarHTML(allowMulti) {
     const y = cursor.y, m = cursor.m;
     const yNow = now.getFullYear();
     let minY = yNow - 3, maxY = yNow + 1;
@@ -142,11 +156,12 @@
     let mOpts = '';
     for (let i = 1; i <= 12; i++) mOpts += `<option value="${i}" ${i === m ? 'selected' : ''}>${i} 月</option>`;
 
-    let cells = WEEK.map((w, i) => `<div class="wd ${i === 0 ? 'sun' : ''}${i === 6 ? 'sat' : ''}">${w}</div>`).join('');
+    let cells = WEEK.map((w, i) => `<div class="wd ${i === 0 || i === 6 ? 'red' : ''}">${w}</div>`).join('');
     const first = new Date(y, m - 1, 1).getDay(); // 周日為第一天
     const days = new Date(y, m, 0).getDate();
     for (let i = 0; i < first; i++) cells += '<div class="day blank"></div>';
     const lockedMonth = locked(ymOf(y, m));
+    const isMulti = allowMulti && multi.on;
     for (let d = 1; d <= days; d++) {
       const ds = ymd(y, m, d);
       const rec = data.records[ds];
@@ -155,11 +170,23 @@
       if (isRed(ds)) cls.push('hol');
       if (ds === TODAY) cls.push('today');
       if (lockedMonth) cls.push('locked');
-      let memo = '';
-      if (info && info.note) memo = `<div class="memo ${info.flag === 2 ? '' : 'work'}">${esc(info.note)}</div>`;
-      const hrs = rec ? `<span class="hrs">${esc(rec.hours)}</span>` : '';
-      cells += `<div class="${cls.join(' ')}" data-date="${ds}"><div class="top"><span class="num">${d}</span>${hrs}</div>${memo}</div>`;
+      if (rec) cls.push('has');
+      if (isMulti && multi.set.has(ds)) cls.push('sel');
+      const memo = (info && info.note) ? `<div class="memo ${info.flag === 2 ? '' : 'work'}">${esc(info.note)}</div>` : '';
+      let hrs = '';
+      if (rec) {
+        const t = String(rec.hours);
+        hrs = `<div class="hrs ${t.length >= 4 ? 'xl4' : t.length === 3 ? 'xl3' : ''}">${esc(t)}</div>`;
+      }
+      cells += `<div class="${cls.join(' ')}" data-date="${ds}"><span class="num">${d}</span>${memo}${hrs}</div>`;
     }
+    const multiBar = !allowMulti ? '' : (multi.on
+      ? `<div class="multibar on">
+           <span>已選 <b>${multi.set.size}</b> 天</span>
+           <button class="chip" data-act="mcancel">取消</button>
+           <button class="chip solid" data-act="mgo" ${multi.set.size ? '' : 'disabled'}>輸入工時</button>
+         </div>`
+      : `<div class="multibar"><button class="chip" data-act="mon">☑ 多選日期</button></div>`);
     return `
       <div class="monthbar">
         <button class="btn-round" data-act="prev" aria-label="上一月">‹</button>
@@ -169,15 +196,37 @@
         </div>
         <button class="btn-round" data-act="next" aria-label="下一月">›</button>
       </div>
-      <div class="cal">${cells}</div>
-      <div class="legend"><span><b>紅字</b>＝放假日（依政府行政機關辦公日曆表）</span><span>日期右側綠色數字＝已輸入工時</span></div>`;
+      ${multiBar}
+      <div class="cal glass">${cells}</div>
+      <div class="legend"><span><b>紅字</b>＝放假日（政府行政機關辦公日曆表）</span><span><i class="dot"></i>大數字＝已輸入工時</span></div>`;
   }
-  function bindCalendar(root) {
+  function bindCalendar(root, allowMulti) {
     $('[data-act=prev]', root).onclick = () => { cursor.m--; if (cursor.m < 1) { cursor.m = 12; cursor.y--; } render(); };
     $('[data-act=next]', root).onclick = () => { cursor.m++; if (cursor.m > 12) { cursor.m = 1; cursor.y++; } render(); };
     $('[data-act=year]', root).onchange = e => { cursor.y = +e.target.value; render(); };
     $('[data-act=month]', root).onchange = e => { cursor.m = +e.target.value; render(); };
-    $$('.day[data-date]', root).forEach(el => { el.onclick = () => { location.hash = '#/record/' + el.dataset.date; }; });
+    if (allowMulti) {
+      const on = $('[data-act=mon]', root);
+      if (on) on.onclick = () => { multi.on = true; multi.set.clear(); render(); toast('點選要輸入的日期（可跨月）'); };
+      const cancel = $('[data-act=mcancel]', root);
+      if (cancel) cancel.onclick = () => { multi.on = false; multi.set.clear(); render(); };
+      const go = $('[data-act=mgo]', root);
+      if (go) go.onclick = () => { location.hash = '#/batch'; };
+    }
+    $$('.day[data-date]', root).forEach(el => {
+      el.onclick = () => {
+        const ds = el.dataset.date;
+        if (allowMulti && multi.on) {
+          if (locked(ds.slice(0, 7))) { toast('此月份已鎖定，不能選'); return; }
+          if (multi.set.has(ds)) multi.set.delete(ds); else multi.set.add(ds);
+          el.classList.toggle('sel');
+          const n = $('.multibar b', root); if (n) n.textContent = multi.set.size;
+          const g = $('[data-act=mgo]', root); if (g) g.disabled = !multi.set.size;
+          return;
+        }
+        location.hash = '#/record/' + ds;
+      };
+    });
     // 日曆尚未載入 → 背景下載後重畫
     if (!loadCalCache(cursor.y) && !calErr[cursor.y] && cfg.apiUrl) {
       const y = cursor.y;
@@ -188,28 +237,38 @@
 
   // ───────── 金額輸入框（千分位，只能數字）─────────
   function bindMoney(input, onChange) {
-    const fmt = () => {
+    input.addEventListener('input', () => {
       const pos = input.selectionStart || 0;
       const digitsBefore = input.value.slice(0, pos).replace(/\D/g, '').length;
       const digits = input.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
       input.value = digits ? Number(digits).toLocaleString('zh-TW') : '';
-      // 游標維持在同一個數字後面
       let p = 0, seen = 0;
       while (p < input.value.length && seen < digitsBefore) { if (/\d/.test(input.value[p])) seen++; p++; }
       try { input.setSelectionRange(p, p); } catch (e) { /* 部分瀏覽器不支援 */ }
       onChange && onChange();
-    };
-    input.addEventListener('input', fmt);
+    });
   }
   function moneyVal(input) { return Number(String(input.value).replace(/\D/g, '')) || 0; }
+  // 工時：只能數字，小數點後一位，0～24
+  function bindHours(input, onChange) {
+    input.addEventListener('input', () => {
+      let s = input.value.replace(/[^\d.]/g, '');
+      const i = s.indexOf('.');
+      if (i >= 0) s = s.slice(0, i + 1) + s.slice(i + 1).replace(/\./g, '').slice(0, 1);
+      if (Number(s) > 24) s = '24';
+      input.value = s;
+      onChange && onChange();
+    });
+  }
+  function fmtH(x) { return x === Infinity ? '' : (Math.round(x * 10) / 10); }
 
   // ───────── 頁面：月曆 ─────────
   function viewCalendar(root) {
-    root.innerHTML = calendarHTML();
-    bindCalendar(root);
+    root.innerHTML = calendarHTML(true);
+    bindCalendar(root, true);
   }
 
-  // ───────── 頁面：紀錄 ─────────
+  // ───────── 頁面：紀錄（單日）─────────
   function viewRecord(root, ds) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(ds)) { location.hash = '#/calendar'; return; }
     const year = +ds.slice(0, 4);
@@ -219,8 +278,7 @@
       return;
     }
     const rec = data.records[ds];
-    const ym = ds.slice(0, 7);
-    const isLocked = locked(ym);
+    const isLocked = locked(ds.slice(0, 7));
     const info = calInfo(ds);
     const w = weekday(ds);
     const v = {
@@ -235,7 +293,7 @@
     root.innerHTML = `
       <div class="datehead">${ds.replace(/-/g, '/')} <small class="${isRed(ds) ? 'hol' : ''}">星期${WEEK[w]}</small> ${tag}</div>
       ${isLocked ? `<div class="lockmsg">🔒 此月份已超過 ${lockMonths()} 個月，資料鎖定不可修改</div>` : ''}
-      <div class="card">
+      <div class="card glass">
         <div class="row"><label for="f-hours">工時<span class="req">*</span></label>
           <input id="f-hours" inputmode="decimal" placeholder="例如 8 或 8.5" value="${esc(v.hours)}" ${dis}></div>
         <div class="row"><span class="lbl">加班日<span class="req">*</span></span>
@@ -264,15 +322,11 @@
 
     const hoursEl = $('#f-hours'), rateEl = $('#f-rate');
     let result = null;
-    const readHours = () => {
-      const s = hoursEl.value.trim();
-      return s === '' ? null : Number(s);
-    };
+    const readHours = () => { const s = hoursEl.value.trim(); return s === '' ? null : Number(s); };
     const recalc = () => {
-      const h = readHours();
       const ot = $('input[name=ot]:checked').value === '1';
       const hol = $('input[name=hol]:checked').value === '1';
-      result = C.dailyPay(h || 0, moneyVal(rateEl), ot, hol, tiers());
+      result = C.dailyPay(readHours() || 0, moneyVal(rateEl), ot, hol, tiers());
       const payEl = $('#f-pay'), br = $('#f-break');
       if (result.error) {
         payEl.textContent = '錯誤'; payEl.className = 'val err';
@@ -285,15 +339,7 @@
       }
       $('#b-save').disabled = isLocked || !!result.error;
     };
-    // 工時：只能數字，小數點後一位，0～24
-    hoursEl.addEventListener('input', () => {
-      let s = hoursEl.value.replace(/[^\d.]/g, '');
-      const i = s.indexOf('.');
-      if (i >= 0) s = s.slice(0, i + 1) + s.slice(i + 1).replace(/\./g, '').slice(0, 1);
-      if (Number(s) > 24) s = '24';
-      hoursEl.value = s;
-      recalc();
-    });
+    bindHours(hoursEl, recalc);
     bindMoney(rateEl, recalc);
     $$('input[type=radio]', root).forEach(r => r.addEventListener('change', recalc));
     recalc();
@@ -312,7 +358,6 @@
     $('#b-save').onclick = async () => {
       const h = readHours();
       if (h === null || isNaN(h)) { toast('請輸入工時'); hoursEl.focus(); return; }
-      if (h > 24) { toast('工時不可超過 24'); return; }
       if (result.error) { toast('加班日與國定假日不可同時為「是」'); return; }
       const r = {
         date: ds, hours: h,
@@ -332,7 +377,96 @@
       }
     };
   }
-  function fmtH(x) { return x === Infinity ? '' : (Math.round(x * 10) / 10); }
+
+  // ───────── 頁面：多選日期批次輸入 ─────────
+  function viewBatch(root) {
+    const dates = Array.from(multi.set).sort();
+    if (!dates.length) { location.hash = '#/calendar'; return; }
+    const years = Array.from(new Set(dates.map(d => +d.slice(0, 4))));
+    const missing = years.filter(y => !loadCalCache(y) && !calErr[y] && cfg.apiUrl);
+    if (missing.length) {
+      root.innerHTML = '<div class="loading">讀取日曆中…</div>';
+      Promise.all(missing.map(y => ensureCal(y))).then(() => { if (location.hash === '#/batch') render(); });
+      return;
+    }
+    const existing = dates.filter(d => data.records[d]);
+    const chips = dates.map(d => `<span class="dchip ${isRed(d) ? 'hol' : ''} ${data.records[d] ? 'has' : ''}">${md(d)}(${WEEK[weekday(d)]})</span>`).join('');
+    root.innerHTML = `
+      <div class="datehead">多選輸入 <small>共 ${dates.length} 天</small></div>
+      <div class="dchips">${chips}</div>
+      ${existing.length ? `<div class="lockmsg warn">⚠ 其中 ${existing.length} 天已有紀錄（虛線框），儲存後會被覆蓋</div>` : ''}
+      <div class="card glass">
+        <div class="row"><label for="f-hours">工時<span class="req">*</span></label>
+          <input id="f-hours" inputmode="decimal" placeholder="例如 8 或 8.5"></div>
+        <div class="row"><span class="lbl">加班日<span class="req">*</span></span>
+          <div class="radios">
+            <label><input type="radio" name="ot" value="1">是</label>
+            <label><input type="radio" name="ot" value="0" checked>否</label>
+          </div></div>
+        <div class="row"><span class="lbl">國定假日<span class="req">*</span></span>
+          <div class="radios">
+            <label><input type="radio" name="hol" value="auto" checked>依日曆</label>
+            <label><input type="radio" name="hol" value="1">是</label>
+            <label><input type="radio" name="hol" value="0">否</label>
+          </div></div>
+        <div class="row"><label for="f-rate">基礎時薪<span class="req">*</span></label>
+          <input id="f-rate" inputmode="numeric" value="${money(Number(data.params.lastRate) || 0)}"></div>
+        <div class="row"><label for="f-note">備註</label><input id="f-note" class="left"></div>
+        <div class="row"><span class="lbl">合計薪資</span><div id="f-pay" class="val">0</div></div>
+        <div id="f-break" class="breakdown"></div>
+      </div>
+      <div class="actions">
+        <button class="btn ghost" id="b-back">返回選日期</button>
+        <button class="btn" id="b-save">全部儲存</button>
+      </div>
+      <p class="hint">「依日曆」＝每一天各自依政府日曆判斷（週一～週五放假日為國定假日）。每天的薪資各自計算、各自存一筆。</p>`;
+    const hoursEl = $('#f-hours'), rateEl = $('#f-rate');
+    let list = [], bad = [];
+    const recalc = () => {
+      const h = Number(hoursEl.value) || 0;
+      const ot = $('input[name=ot]:checked').value === '1';
+      const holMode = $('input[name=hol]:checked').value;
+      list = []; bad = [];
+      let total = 0;
+      const lines = [];
+      dates.forEach(d => {
+        const hol = holMode === 'auto' ? defaultHoliday(d) : holMode === '1';
+        const r = C.dailyPay(h, moneyVal(rateEl), ot, hol, tiers());
+        if (r.error) { bad.push(d); lines.push(`${md(d)}：<span class="neg">錯誤（加班日＋國定假日）</span>`); return; }
+        total += r.pay;
+        list.push({ date: d, hours: h, overtime: ot, holiday: hol, rate: moneyVal(rateEl), note: '', pay: r.pay });
+        lines.push(`${md(d)}（${C.TYPE_NAMES[r.type]}）：${money(r.pay)}`);
+      });
+      const payEl = $('#f-pay');
+      payEl.textContent = bad.length ? '錯誤' : money(total);
+      payEl.className = 'val' + (bad.length ? ' err' : '');
+      $('#f-break').innerHTML = lines.join('<br>');
+      $('#b-save').disabled = !!bad.length;
+    };
+    bindHours(hoursEl, recalc);
+    bindMoney(rateEl, recalc);
+    $$('input[type=radio]', root).forEach(r => r.addEventListener('change', recalc));
+    recalc();
+    $('#b-back').onclick = () => { location.hash = '#/calendar'; };
+    $('#b-save').onclick = async () => {
+      if (hoursEl.value.trim() === '') { toast('請輸入工時'); hoursEl.focus(); return; }
+      if (bad.length) { toast('有日期同時是加班日與國定假日'); return; }
+      if (existing.length && !confirm(`有 ${existing.length} 天已有紀錄，確定要覆蓋嗎？`)) return;
+      const note = $('#f-note').value.trim();
+      list.forEach(r => { r.note = note; });
+      const btn = $('#b-save'); btn.disabled = true; btn.textContent = '儲存中…';
+      try {
+        await api('saveRecords', { records: list });
+        list.forEach(r => { data.records[r.date] = r; });
+        data.params.lastRate = moneyVal(rateEl); saveData();
+        toast(`已儲存 ${list.length} 天`);
+        const last = dates[dates.length - 1];
+        cursor = { y: +last.slice(0, 4), m: +last.slice(5, 7) };
+        multi.on = false; multi.set.clear();
+        location.hash = '#/calendar';
+      } catch (e) { toast('儲存失敗：' + e.message, 5000); btn.disabled = false; btn.textContent = '全部儲存'; }
+    };
+  }
 
   // ───────── 頁面：月報表 ─────────
   function viewReport(root) {
@@ -346,9 +480,9 @@
     const insurance = saved ? saved.insurance : (Number(data.params.lastInsurance) || 0);
     let actualTouched = !!saved;
     const dis = isLocked ? 'disabled' : '';
-    root.innerHTML = calendarHTML() + `
+    root.innerHTML = calendarHTML(false) + `
       ${isLocked ? `<div class="lockmsg">🔒 此月份已超過 ${lockMonths()} 個月，欄位鎖定不可修改</div>` : ''}
-      <div class="card">
+      <div class="card glass">
         <h2>${cursor.y} 年 ${cursor.m} 月 月報表</h2>
         <div class="row"><span class="lbl">工作月薪</span><div class="val" id="r-work">${money(workPay)}</div></div>
         <div class="row"><label for="r-allow">加給<span class="req">*</span></label><input id="r-allow" inputmode="numeric" value="${money(allowance)}" ${dis}></div>
@@ -359,7 +493,7 @@
       </div>
       <div class="actions"><button class="btn" id="r-save" ${dis}>儲存月報表</button></div>
       <p class="hint">應收月薪＝工作月薪＋加給－勞健保；差額＝實收月薪－應收月薪。實收月薪預設同應收月薪。</p>`;
-    bindCalendar(root);
+    bindCalendar(root, false);
     const allowEl = $('#r-allow'), insEl = $('#r-ins'), actEl = $('#r-act');
     actEl.value = money(saved ? saved.actual : workPay + allowance - insurance);
     const recalc = () => {
@@ -367,10 +501,9 @@
       $('#r-recv').textContent = money(m.receivable);
       $('#r-recv').classList.toggle('neg', m.receivable < 0);
       if (!actualTouched) actEl.value = money(Math.max(0, m.receivable));
-      const diff = actualTouched ? m.diff : moneyVal(actEl) - m.receivable;
+      const diff = moneyVal(actEl) - m.receivable;
       $('#r-diff').textContent = (diff > 0 ? '+' : '') + money(diff);
       $('#r-diff').classList.toggle('neg', diff < 0);
-      return m;
     };
     bindMoney(allowEl, recalc);
     bindMoney(insEl, recalc);
@@ -393,6 +526,8 @@
   // ───────── 頁面：參數 ─────────
   function viewParams(root) {
     const draft = C.cloneTiers(tiers());
+    const yNow = now.getFullYear();
+    let calYear = (now.getMonth() + 1 >= NEXT_YEAR_FROM_MONTH) ? yNow + 1 : yNow;
     const tierBlock = (type) => {
       const list = draft[type];
       let prev = 0;
@@ -411,15 +546,25 @@
         ${rows}
         <button class="addtier" data-add="${type}">＋ 新增一段</button>`;
     };
+    const calStatus = () => {
+      const ys = [yNow - 1, yNow, yNow + 1];
+      return ys.map(y => {
+        const c = loadCalCache(y);
+        return `<span class="dchip ${c ? 'ok' : ''}">${y} ${c ? '✓ 已下載' : (calErr[y] ? '✕ ' + esc(calErr[y]) : '未下載')}</span>`;
+      }).join('');
+    };
     const draw = () => {
+      const connected = !!(cfg.apiUrl && cfg.ok);
+      let calOpts = '';
+      for (let y = yNow - 3; y <= yNow + 1; y++) calOpts += `<option value="${y}" ${y === calYear ? 'selected' : ''}>${y} 年（民國 ${y - 1911} 年）</option>`;
       root.innerHTML = `
-        <div class="card">
-          <h2>連線設定（Google 試算表）</h2>
+        <details class="card glass conn" ${connected ? '' : 'open'}>
+          <summary><span>連線設定（Google 試算表）</span><span class="state ${connected ? 'ok' : ''}">${connected ? '● 已連線' : '○ 未連線'}</span></summary>
           <div class="row"><label for="p-url">網址</label><input id="p-url" class="left" placeholder="（空白）請貼上 /exec 結尾的網址" value="${esc(cfg.apiUrl)}"></div>
           <div class="row"><label for="p-token">通行碼</label><input id="p-token" class="left" value="${esc(cfg.token)}"></div>
           <div class="actions"><button class="btn" id="p-conn">儲存並測試連線</button></div>
-        </div>
-        <div class="card">
+        </details>
+        <div class="card glass">
           ${tierBlock('normal')}${tierBlock('overtime')}${tierBlock('holiday')}
           <h2>其他</h2>
           <div class="row"><label for="p-lock">鎖定月數</label><input id="p-lock" inputmode="numeric" value="${lockMonths()}"></div>
@@ -429,10 +574,12 @@
             <button class="btn" id="p-save">儲存參數</button>
           </div>
         </div>
-        <div class="card">
-          <h2>日曆資料</h2>
-          <p class="hint">日曆會自動從政府資料開放平台下載並存在試算表的「日曆快取」。若人事總處更新了日曆表，按下面按鈕重新下載。</p>
-          <div class="actions"><button class="btn ghost" id="p-cal">重新下載 ${cursor.y} 年日曆</button></div>
+        <div class="card glass">
+          <h2>政府日曆</h2>
+          <div class="dchips">${calStatus()}</div>
+          <p class="hint">每年 ${NEXT_YEAR_FROM_MONTH} 月起，開啟 App 時會自動下載下一年度日曆（尚未公布就下次再試）。人事總處若更新日曆，也可在這裡手動重新下載。</p>
+          <div class="row"><label for="p-caly">年度</label><select id="p-caly">${calOpts}</select></div>
+          <div class="actions"><button class="btn ghost" id="p-cal">下載／更新日曆</button></div>
         </div>
         <p class="hint" style="text-align:center">版本 ${VERSION}</p>`;
       bind();
@@ -446,10 +593,16 @@
     };
     const bind = () => {
       $('#p-conn').onclick = async () => {
-        cfg = { apiUrl: $('#p-url').value.trim(), token: $('#p-token').value.trim() };
-        writeLS(LS_CFG, cfg);
-        try { await api('ping', {}, true); toast('連線成功'); await syncAll(); }
-        catch (e) { toast('連線失敗：' + e.message, 5000); }
+        collect();
+        cfg = { apiUrl: $('#p-url').value.trim(), token: $('#p-token').value.trim(), ok: false };
+        saveCfg();
+        try {
+          await api('ping', {}, true);
+          cfg.ok = true; saveCfg();
+          toast('連線成功');
+          await syncAll();
+          draw();
+        } catch (e) { toast('連線失敗：' + e.message, 5000); draw(); }
       };
       $$('[data-add]', root).forEach(b => b.onclick = () => {
         collect();
@@ -481,15 +634,18 @@
           toast('參數已儲存（只影響之後儲存的紀錄）');
         } catch (e) { toast('儲存失敗：' + e.message, 4000); }
       };
+      $('#p-caly').onchange = e => { calYear = +e.target.value; };
       $('#p-cal').onclick = async () => {
-        const y = cursor.y;
-        toast('下載中…', 8000);
+        collect();
+        const y = calYear;
+        const btn = $('#p-cal'); btn.disabled = true; btn.textContent = '下載中…';
         const c = await ensureCal(y, true);
-        toast(c ? y + ' 年日曆已更新' : '下載失敗：' + (calErr[y] || ''), 4000);
+        toast(c ? y + ' 年日曆已下載' : '下載失敗：' + (calErr[y] || ''), 4000);
+        draw();
       };
     };
     draw();
-    banner(cfg.apiUrl ? '' : '第一次使用：請填入 Google Apps Script 網址與通行碼，再按「儲存並測試連線」。');
+    if (!cfg.apiUrl) banner('第一次使用：請填入 Google Apps Script 網址與通行碼，再按「儲存並測試連線」。');
   }
 
   // ───────── 路由 ─────────
@@ -497,12 +653,13 @@
     const root = $('#view');
     const h = location.hash || '#/calendar';
     const parts = h.replace(/^#\//, '').split('/');
-    const tab = parts[0] === 'record' ? 'calendar' : parts[0];
+    const tab = (parts[0] === 'record' || parts[0] === 'batch') ? 'calendar' : parts[0];
     $$('.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
     banner('');
-    const titles = { calendar: '工時薪資紀錄', record: '紀錄', report: '月報表', params: '參數' };
+    const titles = { calendar: '工時薪資紀錄', record: '紀錄', batch: '多選輸入', report: '月報表', params: '參數' };
     $('#title').textContent = titles[parts[0]] || titles.calendar;
     if (parts[0] === 'record') viewRecord(root, parts[1] || '');
+    else if (parts[0] === 'batch') viewBatch(root);
     else if (parts[0] === 'report') viewReport(root);
     else if (parts[0] === 'params') viewParams(root);
     else viewCalendar(root);
@@ -514,6 +671,8 @@
 
   // 啟動
   if (!cfg.apiUrl && !location.hash) location.hash = '#/params';
+  // 舊版設定沒有 ok 旗標：有網址就先視為已連線（同步失敗時橫幅會提示）
+  if (cfg.apiUrl && cfg.ok === undefined) { cfg.ok = true; saveCfg(); }
   render();
   syncAll();
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
