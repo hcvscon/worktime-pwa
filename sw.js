@@ -1,5 +1,5 @@
 /* Service Worker：快取網頁外殼，讓 App 可離線開啟。改版時把 CACHE 版本號 +1 */
-const CACHE = 'worktime-v7';
+const CACHE = 'worktime-v8';
 const SHELL = ['./', 'index.html', 'styles.css', 'calc.js', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   'icons/icon-maskable-192.png', 'icons/icon-maskable-512.png',

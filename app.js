@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const C = window.Calc;
-  const VERSION = '1.6.0';
+  const VERSION = '1.7.0';
   const LS_CFG = 'wt.cfg', LS_DATA = 'wt.data', LS_CAL = 'wt.cal.', LS_UI = 'wt.ui', LS_BGC = 'wt.bgc';
   const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
   const NEXT_YEAR_FROM_MONTH = 10; // 每年 10 月起自動下載下一年度日曆
@@ -658,16 +658,7 @@
   const FONTS = [{ id: 'm', name: '標準' }, { id: 'l', name: '大' }, { id: 'xl', name: '特大' }];
   function uiPrefs() { return Object.assign({ theme: 'soda', font: 'm', bg: '0', veil: 55, stk: true }, readLS(LS_UI) || {}); }
   // 空白處的貼圖（設定頁可關）
-  function stickers(cls) {
-    if (!uiPrefs().stk) return '';
-    const sets = {
-      cal: '<img class="stk s2" src="stickers/s2.png" alt=""><img class="stk s1" src="stickers/s1.png" alt="">',
-      report: '<img class="stk s3" src="stickers/s3.png" alt="">',
-      params: '<img class="stk s1" src="stickers/s1.png" alt="">',
-      settings: '<img class="stk s3" src="stickers/s3.png" alt=""><img class="stk s2" src="stickers/s2.png" alt="">'
-    };
-    return `<div class="stickers ${cls}" aria-hidden="true">${sets[cls] || ''}</div>`;
-  }
+  function stickers() { return ''; } // 舊版固定貼圖，已改用可自由排版的貼圖層
   const BGS = [{ id: '0', name: '無' }, { id: '1', name: '背景 1' }, { id: '2', name: '背景 2' }, { id: '3', name: '背景 3' }, { id: 'c', name: '自訂' }];
   function applyUI() {
     const u = uiPrefs();
@@ -792,6 +783,7 @@
         <p class="preview">預覽：12 月 25 日　工時 <b>8.5</b>　當日總薪資 <b>1,666</b></p>
         <p class="hint">這些設定只存在這支手機（每個人可以設自己的），不會寫進 Google 試算表。</p>
       </div>
+      ${stkSettingsHTML()}
       <div class="card glass">
         <h2>帳號安全</h2>
         <p class="hint">• 請到 Google 帳戶 →「安全性」開啟<b>兩步驟驗證</b>。<br>• 通行碼外洩時：到 Apps Script 執行 <b>resetToken</b> 取得新通行碼，再到「參數 → 連線設定」換上新的。</p>
@@ -800,6 +792,7 @@
     $$('input[name=stk]', root).forEach(r => r.onchange = () => {
       writeLS(LS_UI, Object.assign(uiPrefs(), { stk: r.value === '1' })); viewSettings(root);
     });
+    bindStkSettings(root, () => viewSettings(root));
     $$('[data-theme-id]', root).forEach(b => b.onclick = () => {
       writeLS(LS_UI, Object.assign(uiPrefs(), { theme: b.dataset.themeId })); applyUI(); viewSettings(root);
     });
@@ -830,6 +823,246 @@
     });
   }
 
+  // ═════════ 貼圖：貼圖庫＋每頁自由排版（存在這支手機）═════════
+  const LS_STK = 'wt.stk', STK_MAX = 12;
+  const STK_PAGES = { cal: '月曆', report: '月報表', params: '參數', settings: '設定' };
+  const BUILTIN = [{ id: 'b1', src: 'stickers/s1.png' }, { id: 'b2', src: 'stickers/s2.png' }, { id: 'b3', src: 'stickers/s3.png' }];
+  function stkDefaults() {
+    return {
+      lib: BUILTIN.map(b => Object.assign({}, b)),
+      pages: {
+        cal: [{ id: 'b2', x: 72, y: 84, w: 44, r: 0 }, { id: 'b1', x: 16, y: 83, w: 22, r: -6 }],
+        report: [{ id: 'b3', x: 80, y: 84, w: 30, r: 8 }],
+        params: [{ id: 'b1', x: 82, y: 84, w: 22, r: -6 }],
+        settings: [{ id: 'b3', x: 20, y: 84, w: 30, r: 8 }, { id: 'b2', x: 70, y: 85, w: 44, r: 0 }]
+      }
+    };
+  }
+  function stkData() { const d = readLS(LS_STK); return (d && d.lib && d.pages) ? d : stkDefaults(); }
+  function stkSave(d) {
+    try { localStorage.setItem(LS_STK, JSON.stringify(d)); return true; }
+    catch (e) { toast('手機空間不足，存不下更多貼圖', 4000); return false; }
+  }
+  function pageKey() {
+    const p = (location.hash || '#/calendar').replace(/^#\//, '').split('/')[0] || 'calendar';
+    return { calendar: 'cal', report: 'report', params: 'params', settings: 'settings' }[p] || '';
+  }
+  const stkEdit = { on: false, page: '', sel: -1 };
+  function stkLayer() {
+    let el = document.getElementById('stklayer');
+    if (!el) { el = document.createElement('div'); el.id = 'stklayer'; el.setAttribute('aria-hidden', 'true'); document.documentElement.appendChild(el); }
+    return el;
+  }
+  function renderStk() {
+    const layer = stkLayer();
+    const key = stkEdit.on ? stkEdit.page : pageKey();
+    const show = stkEdit.on || (uiPrefs().stk && key);
+    if (!show) { layer.innerHTML = ''; return; }
+    const d = stkData();
+    const lib = {}; d.lib.forEach(s => { lib[s.id] = s.src; });
+    layer.innerHTML = (d.pages[key] || []).map((p, i) => lib[p.id]
+      ? `<img class="stk2 ${stkEdit.on && stkEdit.sel === i ? 'sel' : ''}" data-i="${i}" src="${lib[p.id]}" alt="" draggable="false"
+           style="left:${p.x}%;top:${p.y}%;width:${p.w}vw;transform:translate(-50%,-50%) rotate(${p.r}deg)">` : '').join('');
+  }
+
+  // ── 排版模式 ──
+  function startStkEdit(page) {
+    stkEdit.on = true; stkEdit.page = page; stkEdit.sel = -1;
+    const map = { cal: '#/calendar', report: '#/report', params: '#/params', settings: '#/settings' };
+    if (location.hash !== map[page]) location.hash = map[page]; else render();
+    let veil = document.getElementById('stkveil');
+    if (!veil) { veil = document.createElement('div'); veil.id = 'stkveil'; document.documentElement.appendChild(veil); }
+    let bar = document.getElementById('stkbar');
+    if (!bar) { bar = document.createElement('div'); bar.id = 'stkbar'; document.documentElement.appendChild(bar); }
+    document.documentElement.classList.add('stk-editing');
+    drawStkBar(); bindStkLayer();
+  }
+  function endStkEdit() {
+    stkEdit.on = false; stkEdit.sel = -1;
+    document.documentElement.classList.remove('stk-editing');
+    ['stkveil', 'stkbar', 'stkpick'].forEach(id => { const e = document.getElementById(id); if (e) e.remove(); });
+    renderStk(); toast('排版已儲存');
+  }
+  function drawStkBar() {
+    const bar = document.getElementById('stkbar'); if (!bar) return;
+    const d = stkData(); const p = (d.pages[stkEdit.page] || [])[stkEdit.sel];
+    bar.innerHTML = `
+      <div class="sb-title">排版：${STK_PAGES[stkEdit.page]}頁　<small>${p ? '拖曳移動、雙指縮放' : '點一張貼圖來調整'}</small></div>
+      ${p ? `<div class="sb-row"><span>大小</span><input type="range" min="6" max="95" value="${p.w}" data-k="w"></div>
+             <div class="sb-row"><span>旋轉</span><input type="range" min="-180" max="180" value="${p.r}" data-k="r"></div>` : ''}
+      <div class="sb-btns">
+        <button class="chip" data-a="add">＋ 加入貼圖</button>
+        ${p ? '<button class="chip danger" data-a="del">刪除這張</button>' : ''}
+        <button class="chip solid" data-a="done">完成</button>
+      </div>`;
+    $$('input[type=range]', bar).forEach(r => r.oninput = () => {
+      const d2 = stkData(); const q = d2.pages[stkEdit.page][stkEdit.sel]; if (!q) return;
+      q[r.dataset.k] = +r.value; stkSave(d2); renderStk();
+    });
+    $('[data-a=done]', bar).onclick = endStkEdit;
+    $('[data-a=add]', bar).onclick = openStkPicker;
+    const del = $('[data-a=del]', bar);
+    if (del) del.onclick = () => { const d2 = stkData(); d2.pages[stkEdit.page].splice(stkEdit.sel, 1); stkSave(d2); stkEdit.sel = -1; renderStk(); drawStkBar(); };
+  }
+  function openStkPicker() {
+    const d = stkData();
+    let pick = document.getElementById('stkpick');
+    if (!pick) { pick = document.createElement('div'); pick.id = 'stkpick'; document.documentElement.appendChild(pick); }
+    pick.innerHTML = `<div class="sp-box"><div class="sb-title">選一張貼圖加入</div>
+      <div class="sp-grid">${d.lib.map(s => `<button data-id="${s.id}"><img src="${s.src}" alt=""></button>`).join('') || '<p class="hint">貼圖庫是空的，請先到設定頁上傳</p>'}</div>
+      <div class="sb-btns"><button class="chip" data-a="close">取消</button></div></div>`;
+    $('[data-a=close]', pick).onclick = () => pick.remove();
+    $$('[data-id]', pick).forEach(b => b.onclick = () => {
+      const d2 = stkData(); (d2.pages[stkEdit.page] = d2.pages[stkEdit.page] || []).push({ id: b.dataset.id, x: 50, y: 55, w: 30, r: 0 });
+      stkSave(d2); stkEdit.sel = d2.pages[stkEdit.page].length - 1; pick.remove(); renderStk(); drawStkBar();
+    });
+  }
+  function bindStkLayer() {
+    const layer = stkLayer();
+    if (layer.dataset.bound) return; layer.dataset.bound = '1';
+    const pts = new Map(); let pinch = null, dragI = -1;
+    layer.addEventListener('pointerdown', e => {
+      if (!stkEdit.on) return;
+      const t = e.target.closest('.stk2');
+      if (t && pts.size === 0) { dragI = +t.dataset.i; if (stkEdit.sel !== dragI) { stkEdit.sel = dragI; renderStk(); drawStkBar(); } }
+      if (dragI < 0) { stkEdit.sel = -1; renderStk(); drawStkBar(); return; }
+      layer.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); e.preventDefault();
+    });
+    layer.addEventListener('pointermove', e => {
+      if (!stkEdit.on || !pts.has(e.pointerId) || dragI < 0) return;
+      const prev = pts.get(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const d = stkData(); const q = d.pages[stkEdit.page][dragI]; if (!q) return;
+      if (pts.size === 1) {
+        q.x = Math.min(100, Math.max(0, q.x + (e.clientX - prev.x) / window.innerWidth * 100));
+        q.y = Math.min(100, Math.max(0, q.y + (e.clientY - prev.y) / window.innerHeight * 100));
+      } else if (pts.size === 2) {
+        const [p1, p2] = [...pts.values()]; const dd = Math.hypot(p1.x - p2.x, p1.y - p2.y);
+        if (pinch) q.w = Math.min(95, Math.max(6, q.w * dd / pinch));
+        pinch = dd;
+      }
+      stkSave(d); const img = layer.querySelector(`[data-i="${dragI}"]`);
+      if (img) { img.style.left = q.x + '%'; img.style.top = q.y + '%'; img.style.width = q.w + 'vw'; }
+    });
+    const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (pts.size === 0) { dragI = -1; drawStkBar(); } };
+    layer.addEventListener('pointerup', up); layer.addEventListener('pointercancel', up);
+  }
+
+  // ── 上傳＋簡易去背（從圖片四邊吃掉相近的背景色）──
+  function openStkUpload(file, done) {
+    const d0 = stkData();
+    if (d0.lib.length >= STK_MAX) { toast(`貼圖庫最多 ${STK_MAX} 張，請先刪掉幾張`, 4000); return; }
+    const url = URL.createObjectURL(file); const img = new Image();
+    img.onerror = () => { URL.revokeObjectURL(url); toast('這張圖片讀不到，請換一張（JPG / PNG）', 4000); };
+    img.onload = () => {
+      const sc = Math.min(1, 600 / Math.max(img.naturalWidth, img.naturalHeight));
+      const W = Math.max(1, Math.round(img.naturalWidth * sc)), H = Math.max(1, Math.round(img.naturalHeight * sc));
+      const src = document.createElement('canvas'); src.width = W; src.height = H;
+      const sctx = src.getContext('2d'); sctx.drawImage(img, 0, 0, W, H);
+      const base = sctx.getImageData(0, 0, W, H);
+      URL.revokeObjectURL(url);
+      // 已經是透明背景（例如手機相簿去背）→ 不再去背
+      let transparent = 0;
+      for (let i = 3; i < base.data.length; i += 4 * 7) if (base.data[i] < 200) transparent++;
+      const hasAlpha = transparent > (W * H / 7) * 0.05;
+      const ov = document.createElement('div'); ov.className = 'cropper';
+      ov.innerHTML = `
+        <div class="crop-head">${hasAlpha ? '這張已經是透明背景，直接使用' : '去背預覽（格子＝透明）：背景沒去乾淨就調高強度，主體被吃掉就調低'}</div>
+        <canvas class="stk-prev"></canvas>
+        ${hasAlpha ? '' : `<div class="crop-tools"><span>去背強度</span><input type="range" min="0" max="90" value="30" class="stk-tol"><b class="stk-tolv">30</b></div>`}
+        <div class="actions crop-actions"><button class="btn ghost" data-c="cancel">取消</button><button class="btn" data-c="ok">加入貼圖庫</button></div>`;
+      document.body.appendChild(ov);
+      const cv = $('.stk-prev', ov); cv.width = W; cv.height = H;
+      const maxW = Math.min(window.innerWidth * 0.86, 420), maxH = window.innerHeight * 0.55;
+      const k = Math.min(maxW / W, maxH / H); cv.style.width = W * k + 'px'; cv.style.height = H * k + 'px';
+      const ctx = cv.getContext('2d');
+      let out = null;
+      const run = tol => {
+        const px = new Uint8ClampedArray(base.data);
+        if (!hasAlpha && tol > 0) {
+          const bg = new Uint8Array(W * H); const stack = [];
+          const fillFrom = (sx, sy) => {
+            const si = sy * W + sx; if (bg[si]) return;
+            const r0 = px[si * 4], g0 = px[si * 4 + 1], b0 = px[si * 4 + 2];
+            stack.push(si); bg[si] = 1;
+            while (stack.length) {
+              const p = stack.pop(); const x = p % W, y = (p - x) / W;
+              const nb = [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, y > 0 ? p - W : -1, y < H - 1 ? p + W : -1];
+              for (const q of nb) {
+                if (q < 0 || bg[q]) continue;
+                const o = q * 4;
+                if (Math.abs(px[o] - r0) <= tol && Math.abs(px[o + 1] - g0) <= tol && Math.abs(px[o + 2] - b0) <= tol) { bg[q] = 1; stack.push(q); }
+              }
+            }
+          };
+          for (let x = 0; x < W; x += 3) { fillFrom(x, 0); fillFrom(x, H - 1); }
+          for (let y = 0; y < H; y += 3) { fillFrom(0, y); fillFrom(W - 1, y); }
+          for (let p = 0; p < W * H; p++) {
+            if (bg[p]) { px[p * 4 + 3] = 0; continue; }
+            const x = p % W, y = (p - x) / W;
+            if ((x > 0 && bg[p - 1]) || (x < W - 1 && bg[p + 1]) || (y > 0 && bg[p - W]) || (y < H - 1 && bg[p + W])) px[p * 4 + 3] = 150; // 邊緣柔化
+          }
+        }
+        const id = new ImageData(px, W, H); ctx.clearRect(0, 0, W, H); ctx.putImageData(id, 0, 0);
+        out = id;
+      };
+      run(hasAlpha ? 0 : 30);
+      const tolEl = $('.stk-tol', ov);
+      if (tolEl) tolEl.oninput = () => { $('.stk-tolv', ov).textContent = tolEl.value; run(+tolEl.value); };
+      $('[data-c=cancel]', ov).onclick = () => ov.remove();
+      $('[data-c=ok]', ov).onclick = () => {
+        // 裁掉透明邊，縮到最長 400px
+        let x0 = W, y0 = H, x1 = -1, y1 = -1;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (out.data[(y * W + x) * 4 + 3] > 10) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        if (x1 < 0) { toast('整張都被去掉了，請把強度調低', 4000); return; }
+        const cw = x1 - x0 + 1, ch = y1 - y0 + 1, s2 = Math.min(1, 400 / Math.max(cw, ch));
+        const fin = document.createElement('canvas'); fin.width = Math.round(cw * s2); fin.height = Math.round(ch * s2);
+        fin.getContext('2d').drawImage(cv, x0, y0, cw, ch, 0, 0, fin.width, fin.height);
+        const d = stkData(); d.lib.push({ id: 'u' + Date.now().toString(36), src: fin.toDataURL('image/png') });
+        if (!stkSave(d)) return;
+        ov.remove(); toast('已加入貼圖庫，按「排版」把它擺到頁面上'); done && done();
+      };
+    };
+    img.src = url;
+  }
+  function stkSettingsHTML() {
+    const d = stkData();
+    return `
+      <div class="card glass">
+        <h2>貼圖（${d.lib.length}／${STK_MAX}）</h2>
+        <div class="stklib">${d.lib.map(s => `<div class="stkitem"><img src="${s.src}" alt=""><button class="x" data-stkdel="${s.id}" aria-label="刪除">✕</button></div>`).join('')}</div>
+        <div class="actions" style="margin:8px 0">
+          <button class="btn ghost" id="stk-up">📷 上傳貼圖</button>
+          <button class="btn ghost" id="stk-reset">恢復預設</button>
+        </div>
+        <input type="file" id="stk-file" accept="image/*" hidden>
+        <p class="hint">上傳後會自動去背（背景單純的圖效果最好）。已經是透明背景的 PNG（例如手機相簿長按主體去背）會直接使用。</p>
+        <h2>排版（把貼圖擺到頁面上）</h2>
+        <div class="stkpages">${Object.keys(STK_PAGES).map(k => `<button class="chip" data-stkpage="${k}">✏️ ${STK_PAGES[k]}頁</button>`).join('')}</div>
+        <p class="hint">貼圖放在內容後面，不會擋到字和按鈕，被卡片蓋住的部分會淡淡透出來。</p>
+      </div>`;
+  }
+  function bindStkSettings(root, redraw) {
+    $('#stk-up', root).onclick = () => $('#stk-file', root).click();
+    $('#stk-file', root).onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) openStkUpload(f, redraw); };
+    $('#stk-reset', root).onclick = () => {
+      if (!confirm('恢復成預設的 3 張貼圖和位置？（你上傳的貼圖會保留在貼圖庫）')) return;
+      const d = stkData(), def = stkDefaults();
+      const ups = d.lib.filter(s => !BUILTIN.some(b => b.id === s.id));
+      def.lib = def.lib.concat(ups).slice(0, STK_MAX); stkSave(def); redraw();
+    };
+    $$('[data-stkdel]', root).forEach(b => b.onclick = () => {
+      if (!confirm('從貼圖庫刪除這張？（所有頁面上的這張也會一起移除）')) return;
+      const d = stkData(), id = b.dataset.stkdel;
+      d.lib = d.lib.filter(s => s.id !== id);
+      Object.keys(d.pages).forEach(k => { d.pages[k] = d.pages[k].filter(p => p.id !== id); });
+      stkSave(d); redraw();
+    });
+    $$('[data-stkpage]', root).forEach(b => b.onclick = () => {
+      if (!uiPrefs().stk) writeLS(LS_UI, Object.assign(uiPrefs(), { stk: true }));
+      startStkEdit(b.dataset.stkpage);
+    });
+  }
+
   // ───────── 路由 ─────────
   function render() {
     const root = $('#view');
@@ -846,6 +1079,7 @@
     else if (parts[0] === 'params') viewParams(root);
     else if (parts[0] === 'settings') viewSettings(root);
     else viewCalendar(root);
+    renderStk();
     window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', render);
